@@ -42,3 +42,9 @@ onnxruntime>=1.20,<2
 
 # --- China-friendly model mirror (used by helper scripts when HF is flaky) --
 modelscope==1.35.4
+
+# --- app config paths -------------------------------------------------------
+platformdirs>=4,<5
+
+# --- Chinese script normalization -------------------------------------------
+opencc-python-reimplemented>=0.1.7,<1

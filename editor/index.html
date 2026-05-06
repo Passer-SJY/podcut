@@ -32,6 +32,9 @@
     --keep: #34d399;
     --cut:  #ef4444;
     --hi:   #f59e0b;
+    --question: #38bdf8;
+    --answer: #22c55e;
+    --emotion: #fb7185;
   }
   html, body { background: var(--bg); color: var(--ink); }
   body {
@@ -50,8 +53,16 @@
     background: linear-gradient(90deg, rgba(167,139,250,.2), rgba(167,139,250,.04));
     border-left-color: var(--accent) !important;
   }
-  .seg.cut .txt { text-decoration: line-through; color: #9ca3af; opacity: .55; }
+  .seg.selected-row {
+    background: linear-gradient(90deg, rgba(167,139,250,.24), rgba(167,139,250,.05));
+    border-left-color: var(--accent) !important;
+    box-shadow: inset 0 0 0 1px rgba(167,139,250,.18);
+  }
+  .seg.cut .txt { opacity: .84; }
   .seg.has-hi { box-shadow: inset 3px 0 0 var(--hi); }
+  .seg.has-question { box-shadow: inset 6px 0 0 var(--question); }
+  .seg.has-answer { box-shadow: inset 9px 0 0 var(--answer); }
+  .seg.has-emotion { box-shadow: inset 12px 0 0 var(--emotion); }
   .seg.suggested .tag-btn.on { opacity: .5; }
   .seg.suggested::after {
     content: 'AI'; position:absolute; top:4px; right:4px;
@@ -74,6 +85,9 @@
   .tag-btn:hover { color: var(--ink-bright); transform: translateY(-1px); }
   .tag-btn.on.cut  { background: color-mix(in oklab, var(--cut) 22%, transparent); color: var(--cut);  border-color: color-mix(in oklab, var(--cut) 45%, transparent); }
   .tag-btn.on.hi   { background: color-mix(in oklab, var(--hi)  22%, transparent); color: var(--hi);   border-color: color-mix(in oklab, var(--hi)  45%, transparent); }
+  .tag-btn.on.question { background: color-mix(in oklab, var(--question) 22%, transparent); color: var(--question); border-color: color-mix(in oklab, var(--question) 45%, transparent); }
+  .tag-btn.on.answer { background: color-mix(in oklab, var(--answer) 22%, transparent); color: var(--answer); border-color: color-mix(in oklab, var(--answer) 45%, transparent); }
+  .tag-btn.on.emotion { background: color-mix(in oklab, var(--emotion) 22%, transparent); color: var(--emotion); border-color: color-mix(in oklab, var(--emotion) 45%, transparent); }
 
   /* ================ MARIO PIXEL TIMELINE (night theme) ================ */
   :root {
@@ -193,6 +207,31 @@
     50%      { filter: brightness(1.35) saturate(1.4); }
   }
 
+  .tl-seg::before,
+  .tl-seg::after {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 0;
+    pointer-events: none;
+  }
+  .tl-seg.has-question::before {
+    left: 0;
+    width: 3px;
+    background: var(--question);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--question) 55%, transparent);
+  }
+  .tl-seg.has-answer::after {
+    right: 0;
+    width: 3px;
+    background: var(--answer);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--answer) 55%, transparent);
+  }
+  .tl-seg.has-emotion {
+    outline: 1px solid color-mix(in oklab, var(--emotion) 70%, transparent);
+    outline-offset: 1px;
+  }
+
   /* Pure-CSS gold coin (more saturated than 🪙 emoji, platform-independent) */
   .coin {
     display: inline-block;
@@ -219,6 +258,69 @@
   }
   .coin.lg { width: 18px; height: 18px; vertical-align: -3px; }
   .coin.lg::before { font-size: 11px; }
+
+  .badge-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    border: 1px solid currentColor;
+  }
+  .badge-icon.q { color: var(--question); background: color-mix(in oklab, var(--question) 18%, transparent); }
+  .badge-icon.a { color: var(--answer); background: color-mix(in oklab, var(--answer) 18%, transparent); }
+  .badge-icon.e { color: var(--emotion); background: color-mix(in oklab, var(--emotion) 18%, transparent); }
+
+  .word-chip, .pause-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 8px;
+    margin: 0;
+    line-height: 1.35;
+    transition: all .15s ease;
+    cursor: pointer;
+    border: 0;
+    appearance: none;
+  }
+  .word-chip {
+    color: #f3f4f6;
+    display: inline;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+  }
+  .word-chip.cut {
+    color: #9ca3af;
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: rgba(148, 163, 184, 0.85);
+    text-decoration-skip-ink: none;
+  }
+  .pause-chip {
+    color: #cbd5e1;
+    background: rgba(148, 163, 184, 0.14);
+    font-size: 12px;
+    padding: 0 6px;
+    margin: 0 2px;
+  }
+  .pause-chip.cut {
+    background: color-mix(in oklab, #6b7280 52%, transparent);
+    color: #d1d5db;
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+    text-decoration-color: rgba(229, 231, 235, 0.75);
+  }
+  .segment-cut-line {
+    color: #9ca3af;
+    opacity: .82;
+    text-decoration: line-through;
+    text-decoration-thickness: 1.75px;
+    text-decoration-color: rgba(148, 163, 184, 0.9);
+    text-decoration-skip-ink: none;
+  }
 
   /* Coins bouncing above highlights on the timeline */
   .tl-coin {
@@ -305,6 +407,73 @@
   .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); box-shadow: 0 4px 16px rgba(167,139,250,.4); }
   .btn-primary:disabled { opacity: .5; cursor: not-allowed; filter: saturate(.5); }
 
+  .job-dock {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 45;
+    width: min(560px, calc(100vw - 24px));
+    pointer-events: none;
+  }
+  .job-dock .job-card {
+    pointer-events: auto;
+    background: rgba(18, 18, 24, 0.96);
+    border: 1px solid rgba(107, 114, 128, 0.28);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(14px);
+  }
+  .job-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 2px 8px;
+    border: 1px solid rgba(107, 114, 128, 0.28);
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: .04em;
+  }
+  .job-pill.running {
+    color: #c4b5fd;
+    background: rgba(167, 139, 250, 0.12);
+    border-color: rgba(167, 139, 250, 0.3);
+  }
+  .job-pill.done {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.12);
+    border-color: rgba(34, 197, 94, 0.28);
+  }
+  .job-pill.error {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.28);
+  }
+  .job-chip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: 1px solid rgba(107, 114, 128, 0.28);
+    background: rgba(255, 255, 255, 0.02);
+    color: #d1d5db;
+    transition: all .12s ease;
+  }
+  .job-chip-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  .job-log {
+    max-height: min(28vh, 220px);
+    overflow-y: auto;
+  }
+  .deleted-group {
+    border-left: 2px dashed rgba(239, 68, 68, 0.38);
+    background: linear-gradient(90deg, rgba(239, 68, 68, 0.08), rgba(255, 255, 255, 0.01));
+  }
+
   .modal-wrap { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.65); backdrop-filter: blur(6px); display:flex; align-items:center; justify-content:center; padding: 16px; }
 
   input[type="range"] { accent-color: var(--accent); }
@@ -352,6 +521,10 @@
 
         <div class="flex-1"></div>
 
+        <button @click="openAnalyzeModal()"
+                class="px-2.5 py-1 text-xs rounded-md panel-2 hover:border-[var(--accent)] hover:text-white"
+                title="AI 设置 / API / 提示词 / 模板">⚙</button>
+
         <!-- AI suggestions toggle (prominent) -->
         <div class="flex items-center gap-1 panel-2 rounded-lg pl-3 pr-1 py-1" :class="segments.length ? '' : 'opacity-40'">
           <span class="text-xs">🤖 AI 建议</span>
@@ -373,7 +546,8 @@
                 :disabled="!canExport"
                 @click="onExport()">
           <span x-show="!serverMode">导出 selections.json</span>
-          <span x-show="serverMode">💾 导出最终视频</span>
+          <span x-show="serverMode && exportTarget === 'video'">💾 导出最终视频</span>
+          <span x-show="serverMode && exportTarget === 'jianying'">🧩 导出剪映工程</span>
         </button>
       </div>
 
@@ -384,9 +558,12 @@
             <span class="lane-label" x-text="spkName(sp)"></span>
             <template x-for="s in segments.filter(x => x.speaker === sp)" :key="s.id">
               <div class="tl-seg"
-                   :class="{
+                  :class="{
                      'tl-cut': s.tags.includes('cut'),
                      'tl-hi': s.tags.includes('highlight'),
+                     'has-question': s.tags.includes('question'),
+                     'has-answer': s.tags.includes('answer'),
+                     'has-emotion': s.tags.includes('emotion'),
                      'tl-keep': !s.tags.includes('cut') && !s.tags.includes('highlight'),
                    }"
                    :style="`left:${(s.start / duration) * 100}%; width:${Math.max(0.08, ((s.end-s.start)/duration) * 100)}%;`"
@@ -431,6 +608,11 @@
           </div>
         </div>
 
+        <div x-show="videoPath && !supportsWordEditing"
+             class="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
+          当前文件缺少真正的词级时间戳，只能查看和做段级标注。请重新转录后再做剪气口精修和精确导出。
+        </div>
+
         <!-- No video: big upload button -->
         <div x-show="!videoPath" class="text-center py-2">
           <button @click="pickVideo()" :disabled="picking"
@@ -448,16 +630,18 @@
       <!-- File inputs (only in file:// mode) -->
       <section class="panel rounded-xl p-4 space-y-3" x-show="!serverMode">
         <div class="text-[11px] uppercase tracking-wider text-gray-500">源文件</div>
-        <label class="block">
-          <span class="text-xs text-gray-400">视频</span>
-          <input type="file" accept="video/*" @change="loadVideoLocal($event)"
-                 class="mt-1 block w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-violet-600/20 file:text-violet-300 hover:file:bg-violet-600/30 cursor-pointer">
-        </label>
-        <label class="block">
-          <span class="text-xs text-gray-400">转录稿</span>
-          <input type="file" accept="application/json,.json" @change="loadTranscriptLocal($event)"
-                 class="mt-1 block w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-pink-600/20 file:text-pink-300 hover:file:bg-pink-600/30 cursor-pointer">
-        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="text-xs text-gray-400">视频</span>
+            <input type="file" accept="video/*" @change="loadVideoLocal($event)"
+                   class="mt-1 block w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-violet-600/20 file:text-violet-300 hover:file:bg-violet-600/30 cursor-pointer">
+          </label>
+          <label class="block">
+            <span class="text-xs text-gray-400">转录稿</span>
+            <input type="file" accept="application/json,.json" @change="loadTranscriptLocal($event)"
+                   class="mt-1 block w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-pink-600/20 file:text-pink-300 hover:file:bg-pink-600/30 cursor-pointer">
+          </label>
+        </div>
       </section>
 
       <!-- stats (always visible; empty hints when no transcript) -->
@@ -485,6 +669,20 @@
           <span class="text-amber-400 font-semibold" x-text="stats.hi"></span>
           <span class="coin lg"></span>
           <span class="text-gray-500 text-xs">金句</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-sm">
+          <div class="panel-2 rounded-lg px-2 py-2 flex items-center justify-center gap-1.5">
+            <span class="text-sky-400 font-semibold" x-text="stats.question"></span>
+            <span class="badge-icon q">?</span>
+          </div>
+          <div class="panel-2 rounded-lg px-2 py-2 flex items-center justify-center gap-1.5">
+            <span class="text-emerald-400 font-semibold" x-text="stats.answer"></span>
+            <span class="badge-icon a">答</span>
+          </div>
+          <div class="panel-2 rounded-lg px-2 py-2 flex items-center justify-center gap-1.5">
+            <span class="text-rose-400 font-semibold" x-text="stats.emotion"></span>
+            <span class="badge-icon e">!</span>
+          </div>
         </div>
       </section>
 
@@ -517,6 +715,12 @@
                   class="px-2.5 py-1 rounded-md panel-2 hover:text-white">💣 删除</button>
           <button @click="filter = 'highlight'" :class="filter==='highlight' ? 'bg-amber-500/20 text-amber-300' : 'text-gray-400'"
                   class="px-2.5 py-1 rounded-md panel-2 hover:text-white inline-flex items-center gap-1"><span class="coin"></span> 金句</button>
+          <button @click="filter = 'question'" :class="filter==='question' ? 'bg-sky-500/20 text-sky-300' : 'text-gray-400'"
+                  class="px-2.5 py-1 rounded-md panel-2 hover:text-white inline-flex items-center gap-1"><span class="badge-icon q">?</span> 问题</button>
+          <button @click="filter = 'answer'" :class="filter==='answer' ? 'bg-emerald-500/20 text-emerald-300' : 'text-gray-400'"
+                  class="px-2.5 py-1 rounded-md panel-2 hover:text-white inline-flex items-center gap-1"><span class="badge-icon a">答</span> 回答</button>
+          <button @click="filter = 'emotion'" :class="filter==='emotion' ? 'bg-rose-500/20 text-rose-300' : 'text-gray-400'"
+                  class="px-2.5 py-1 rounded-md panel-2 hover:text-white inline-flex items-center gap-1"><span class="badge-icon e">!</span> 情绪点</button>
         </div>
         <input type="text" x-model="search" placeholder="搜索文本…"
                :disabled="!segments.length"
@@ -528,12 +732,24 @@
         <div class="text-[11px] uppercase tracking-wider text-gray-500">🤖 AI 建议已应用</div>
         <div class="text-xs text-gray-400">
           <span x-text="suggestionStats.cut"></span> 段建议删除 ·
-          <span x-text="suggestionStats.hi"></span> 段建议金句
+          <span x-text="suggestionStats.hi"></span> 段建议金句 ·
+          <span x-text="suggestionStats.question"></span> 段问题 ·
+          <span x-text="suggestionStats.answer"></span> 段回答 ·
+          <span x-text="suggestionStats.emotion"></span> 段情绪点
         </div>
         <div class="flex gap-2">
           <button @click="openSuggestionModal()" class="flex-1 text-xs panel-2 rounded-md px-2 py-1.5 hover:text-white">调整参数</button>
           <button @click="clearSuggestions()" class="flex-1 text-xs panel-2 rounded-md px-2 py-1.5 hover:text-white hover:border-red-500/50">撤销</button>
         </div>
+      </section>
+      <section class="panel rounded-xl p-4 space-y-2">
+        <div class="text-[11px] uppercase tracking-wider text-gray-500">LLM 分析</div>
+        <div class="text-xs text-gray-500 leading-relaxed">
+          系统词 + 模板词 + 当前逐字稿，返回问题 / 回答 / 情绪点 / 金句 / 删除的 JSON。
+        </div>
+        <button class="w-full btn-primary rounded-md py-2 text-sm" @click="openAnalyzeModal()">
+          🤖 运行 LLM 分析
+        </button>
       </section>
     </aside>
 
@@ -572,31 +788,87 @@
         </div>
 
         <div class="h-[calc(100vh-210px)] overflow-y-auto fade-mask" id="segList">
-          <template x-for="s in filteredSegments" :key="s.id">
-            <div class="seg relative border-l-2 border-transparent pl-4 pr-3 py-3 flex gap-3 cursor-pointer"
-                 :class="{
-                   'active': s.id === activeId,
-                   'cut':   s.tags.includes('cut'),
-                   'has-hi': s.tags.includes('highlight'),
-                   'suggested': s.sourceIsAI,
-                 }"
-                 :data-id="s.id"
-                 @click="seekToSegment(s)">
-              <div class="w-20 shrink-0 text-[11px] leading-snug">
-                <div class="font-mono tabular-nums text-gray-400" x-text="fmtTs(s.start)"></div>
-                <div class="font-semibold mt-1" :style="`color:${speakerColor(s.speaker)}`" x-text="spkName(s.speaker)"></div>
-              </div>
-              <div class="flex-1 min-w-0">
-                <div class="txt text-[15px] leading-relaxed break-words" x-text="s.text"></div>
-              </div>
-              <div class="shrink-0 flex flex-col gap-1.5" @click.stop>
-                <button class="tag-btn cut"  :class="{on: s.tags.includes('cut')}"       @click="toggle(s,'cut')"       title="删除（X）">💣</button>
-                <button class="tag-btn hi"   :class="{on: s.tags.includes('highlight')}" @click="toggle(s,'highlight')" title="金句（H）"><span class="coin"></span></button>
-              </div>
+          <template x-for="row in displayRows" :key="row.key">
+            <div>
+              <template x-if="row.type === 'cut_group'">
+                <button class="deleted-group w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-white/5 transition-colors"
+                        :data-id="row.key"
+                        @click="toggleDeletedGroup(row)">
+                  <div class="w-20 shrink-0 text-[11px] leading-snug">
+                    <div class="font-mono tabular-nums text-gray-500" x-text="fmtTs(row.start)"></div>
+                    <div class="font-mono tabular-nums text-gray-600 mt-1" x-text="fmtTs(row.end)"></div>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm text-red-300 font-medium" x-text="deletedGroupSummary(row)"></div>
+                    <div class="text-xs text-gray-500 mt-1" x-text="expandedDeletedGroups[row.key] ? '点击收起这些已删除段落' : '点击展开查看这些已删除段落'"></div>
+                  </div>
+                  <div class="text-gray-500 text-sm" x-text="expandedDeletedGroups[row.key] ? '▾' : '▸'"></div>
+                </button>
+              </template>
+
+              <template x-if="row.type === 'segment'">
+                <div class="seg relative border-l-2 border-transparent pl-4 pr-3 py-3 flex gap-3 cursor-pointer"
+                     :class="[
+                       row.groupKey ? 'ml-5 opacity-90 border-dashed' : '',
+                       {
+                         'active': isRowActive(row.segment),
+                         'cut':   row.segment.tags.includes('cut'),
+                         'has-hi': row.segment.tags.includes('highlight'),
+                         'has-question': row.segment.tags.includes('question'),
+                         'has-answer': row.segment.tags.includes('answer'),
+                         'has-emotion': row.segment.tags.includes('emotion'),
+                         'suggested': row.segment.sourceIsAI,
+                       }
+                     ]"
+                     :data-id="segmentRowKey(row.segment)"
+                     @click="seekToSegment(row.segment)">
+                  <div class="w-20 shrink-0 text-[11px] leading-snug">
+                    <div class="font-mono tabular-nums text-gray-400" x-text="fmtTs(row.segment.start)"></div>
+                    <div class="font-semibold mt-1" :style="`color:${speakerColor(row.segment.speaker)}`" x-text="spkName(row.segment.speaker)"></div>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="txt text-[15px] leading-relaxed break-words">
+                      <template x-if="row.segment.tags.includes('cut')">
+                        <span class="segment-cut-line" x-text="segmentCutText(row.segment)"></span>
+                      </template>
+                      <template x-if="!row.segment.tags.includes('cut') && row.segment.items && row.segment.items.length">
+                        <span class="inline-flex flex-wrap items-baseline gap-0">
+                          <template x-for="item in row.segment.items" :key="item.id">
+                            <button
+                              class="align-baseline"
+                              :class="segmentItemClass(item)"
+                              :title="segmentItemTitle(item)"
+                              @click.stop="toggleItem(row.segment, item)">
+                              <span x-text="segmentItemLabel(item)"></span>
+                            </button>
+                          </template>
+                        </span>
+                      </template>
+                      <span x-show="!row.segment.tags.includes('cut') && (!row.segment.items || !row.segment.items.length)" x-text="row.segment.text"></span>
+                    </div>
+                    <div class="mt-2 flex flex-wrap gap-1.5" x-show="segmentMetaTags(row.segment).length">
+                      <template x-for="tag in segmentMetaTags(row.segment)" :key="`${segmentRowKey(row.segment)}-${tag.key}`">
+                        <span class="text-[11px] rounded-full px-2 py-0.5 border inline-flex items-center gap-1"
+                              :style="tag.style">
+                          <span x-text="tag.icon"></span>
+                          <span x-text="tag.label"></span>
+                        </span>
+                      </template>
+                    </div>
+                  </div>
+                  <div class="shrink-0 grid grid-cols-3 gap-1.5 self-start" @click.stop>
+                    <button class="tag-btn cut"  :class="{on: row.segment.tags.includes('cut')}"       @click="toggle(row.segment,'cut')"       title="删除（X）">💣</button>
+                    <button class="tag-btn question" :class="{on: row.segment.tags.includes('question')}" @click="toggle(row.segment,'question')" title="问题（Q）">?</button>
+                    <button class="tag-btn answer" :class="{on: row.segment.tags.includes('answer')}" @click="toggle(row.segment,'answer')" title="回答（A）">答</button>
+                    <button class="tag-btn hi"   :class="{on: row.segment.tags.includes('highlight')}" @click="toggle(row.segment,'highlight')" title="金句（H）"><span class="coin"></span></button>
+                    <button class="tag-btn emotion" :class="{on: row.segment.tags.includes('emotion')}" @click="toggle(row.segment,'emotion')" title="情绪点（E）">!</button>
+                  </div>
+                </div>
+              </template>
             </div>
           </template>
 
-          <template x-if="segments.length && !filteredSegments.length">
+          <template x-if="segments.length && !displayRows.length">
             <div class="p-12 text-center text-gray-500 text-sm">当前筛选下没有段落</div>
           </template>
         </div>
@@ -620,7 +892,7 @@
                  @loadedmetadata="onVideoLoaded"></video>
           <!-- Preview mode badge -->
           <div x-show="previewMode" class="absolute top-2 left-2 text-[10px] font-bold bg-black/70 text-amber-400 px-2 py-1 rounded border border-amber-500/40">
-            🎬 预览成片
+            <span x-text="previewBusy ? '⏳ 正在生成成片预览' : '🎬 成片预览'"></span>
           </div>
         </div>
 
@@ -629,8 +901,8 @@
           <div class="flex items-center justify-between gap-2">
             <div class="text-xs text-gray-400">播放模式</div>
             <div class="pill-toggle">
-              <button :class="!previewMode && 'on'" @click="previewMode = false" title="播放原始视频">原片</button>
-              <button :class="previewMode && 'on'" @click="previewMode = true" title="自动跳过删除段">✂ 成片</button>
+              <button :class="!previewMode && 'on'" @click="setPreviewMode(false)" title="播放原始视频">原片</button>
+              <button :class="previewMode && 'on'" @click="setPreviewMode(true)" title="生成并播放真实成片预览">✂ 成片</button>
             </div>
           </div>
 
@@ -653,24 +925,58 @@
           <div class="text-xs text-gray-400 leading-relaxed">
             <div class="flex justify-between">
               <span x-text="previewMode ? '成片时间' : '原片时间'"></span>
-              <span class="font-mono tabular-nums" x-text="fmtTs(currentTime)"></span>
+              <span class="font-mono tabular-nums" x-text="fmtTs(previewMode ? displayTime : currentTime)"></span>
             </div>
             <div class="mt-1 font-semibold" x-show="activeSeg" :style="`color:${activeSeg ? speakerColor(activeSeg.speaker) : ''}`" x-text="activeSeg ? spkName(activeSeg.speaker) : ''"></div>
-            <div class="mt-0.5 line-clamp-3" x-text="activeSeg?.text || '—'"></div>
+            <div class="mt-0.5 line-clamp-3" x-text="activeSeg ? segmentShownText(activeSeg) : '—'"></div>
           </div>
 
           <div class="pt-2 border-t border-[var(--border)] space-y-1.5 text-[11px] text-gray-500">
             <div><kbd>Space</kbd> 播放/暂停 · <kbd>J</kbd>/<kbd>L</kbd> ±5s · <kbd>↑</kbd><kbd>↓</kbd> 切段</div>
             <div class="flex items-center gap-1 flex-wrap"><kbd>X</kbd> <span class="text-red-400">💣 删除</span> · <kbd>H</kbd> <span class="inline-flex items-center gap-1 text-amber-400"><span class="coin"></span> 金句</span></div>
+            <div class="flex items-center gap-1 flex-wrap"><kbd>Q</kbd> <span class="inline-flex items-center gap-1 text-sky-400"><span class="badge-icon q">?</span> 问题</span> · <kbd>A</kbd> <span class="inline-flex items-center gap-1 text-emerald-400"><span class="badge-icon a">答</span> 回答</span> · <kbd>E</kbd> <span class="inline-flex items-center gap-1 text-rose-400"><span class="badge-icon e">!</span> 情绪点</span></div>
             <div><kbd>Z</kbd> 清空标签 · <kbd>P</kbd> 原片/成片</div>
           </div>
 
-          <!-- Export format selector -->
-          <div class="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs">
-            <span class="text-gray-400">导出格式</span>
-            <div class="pill-toggle">
-              <button :class="exportFormat==='mp4' && 'on'" @click="exportFormat='mp4'" title="通用 / 小红书">MP4</button>
-              <button :class="exportFormat==='mov' && 'on'" @click="exportFormat='mov'" title="QuickTime / 剪映">MOV</button>
+          <!-- Export controls -->
+          <div class="pt-2 border-t border-[var(--border)] space-y-2 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-gray-400">导出内容</span>
+              <div class="pill-toggle">
+                <button :class="exportTarget==='video' && 'on'" @click="exportTarget='video'" title="直接导出成片视频">视频成片</button>
+                <button :class="exportTarget==='jianying' && 'on'" @click="exportTarget='jianying'" title="导出剪映草稿时间线">剪映工程</button>
+              </div>
+            </div>
+
+            <div x-show="exportTarget === 'video'" class="flex items-center justify-between gap-2">
+              <span class="text-gray-400">视频格式</span>
+              <div class="pill-toggle">
+                <button :class="exportFormat==='mp4' && 'on'" @click="exportFormat='mp4'" title="通用 / 小红书">MP4</button>
+                <button :class="exportFormat==='mov' && 'on'" @click="exportFormat='mov'" title="QuickTime">MOV</button>
+              </div>
+            </div>
+
+            <label class="flex items-center justify-between gap-3 panel-2 rounded-md px-3 py-2 cursor-pointer">
+              <div>
+                <div class="text-gray-200">剪气口</div>
+                <div class="text-[11px] text-gray-500 leading-relaxed">
+                  压缩停顿，去掉“嗯 / 啊 / 呃 / 那个 / 就是 / 然后”这类口癖词，直接导出无气口成片或时间线
+                </div>
+              </div>
+              <input type="checkbox" x-model="exportOpts.removeBreaths" class="h-4 w-4 accent-violet-500 shrink-0">
+            </label>
+
+            <div x-show="exportTarget === 'jianying'" class="space-y-2">
+              <div>
+                <label class="block text-gray-400 mb-1">草稿名称</label>
+                <input x-model.trim="jianyingDraftName"
+                       type="text"
+                       class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                       :placeholder="suggestedDraftName()">
+              </div>
+              <div class="text-[11px] text-gray-500 leading-relaxed">
+                会导出一个 `.zip`。如果上面的“剪气口”打开，就会先生成无气口片段，再导出剪映工程。
+              </div>
             </div>
           </div>
         </div>
@@ -681,7 +987,7 @@
   <!-- =========================== TRANSCRIBE MODAL =========================== -->
   <div class="modal-wrap" x-show="showTranscribeModal" x-transition.opacity
        @click.self="showTranscribeModal = false" @keydown.escape.window="showTranscribeModal = false">
-    <div class="panel rounded-2xl p-6 w-full max-w-md">
+    <div class="panel rounded-2xl p-6 w-full max-w-2xl">
       <div class="flex items-center justify-between mb-4">
         <div class="text-lg font-semibold">▶ 开始转录</div>
         <button class="text-gray-500 hover:text-white" @click="showTranscribeModal = false">✕</button>
@@ -691,8 +997,10 @@
         <div>
           <label class="block text-xs text-gray-400 mb-1.5">说话人数（已知的话务必填，影响准确率）</label>
           <input type="number" min="1" max="10" x-model.number="transcribeOpts.numSpeakers"
-                 class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
-          <div class="text-[11px] text-gray-500 mt-1">留空让 AI 自动猜测（不推荐，经常把沉默分成多个人）</div>
+                 :disabled="transcribeOpts.speakerMode === 'stereo_channels'"
+                 class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500 disabled:opacity-50 disabled:cursor-not-allowed">
+          <div class="text-[11px] text-gray-500 mt-1" x-show="transcribeOpts.speakerMode !== 'stereo_channels'">会先把左右声道混成一个单声道，再做统一转写和说话人分离。人数已知时建议填写。</div>
+          <div class="text-[11px] text-gray-500 mt-1" x-show="transcribeOpts.speakerMode === 'stereo_channels'">左右声道模式固定按 2 个人处理，这里不用再填。</div>
         </div>
 
         <div>
@@ -712,6 +1020,117 @@
             <option value="small">small（最快，英文勉强够用）</option>
           </select>
         </div>
+
+        <div>
+          <label class="block text-xs text-gray-400 mb-1.5">说话人识别方式</label>
+          <select x-model="transcribeOpts.speakerMode" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+            <option value="mixdown_diarize">混合双声道后分人（默认）</option>
+            <option value="stereo_channels">按左右声道强制分人（左=一人，右=一人）</option>
+          </select>
+          <div class="text-[11px] text-gray-500 mt-1">默认模式会先把左右声道合成一个单声道，再交给 AI 做说话人分离。只有当左右声道天然就是两个独立人声轨时，才建议用“强制分人”。</div>
+        </div>
+
+        <details class="panel-2 rounded-xl px-4 py-3">
+          <summary class="cursor-pointer select-none text-xs text-gray-300">高级参数（识别精度 / 简体中文 / VAD）</summary>
+          <div class="mt-4 space-y-4">
+            <label class="flex items-center gap-2 text-xs text-gray-300">
+              <input type="checkbox" x-model="transcribeOpts.forceSimplified" class="h-4 w-4 accent-violet-500">
+              <span>统一输出简体中文</span>
+            </label>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">batch size</label>
+                <input type="number" min="1" max="32" x-model.number="transcribeOpts.batchSize"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">beam size</label>
+                <input type="number" min="1" max="16" x-model.number="transcribeOpts.beamSize"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">patience</label>
+                <input type="number" min="0.5" max="3" step="0.1" x-model.number="transcribeOpts.patience"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">best_of</label>
+                <input type="number" min="1" max="16" x-model.number="transcribeOpts.bestOf"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">repetition penalty</label>
+                <input type="number" min="1" max="2" step="0.01" x-model.number="transcribeOpts.repetitionPenalty"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">no repeat ngram</label>
+                <input type="number" min="0" max="8" x-model.number="transcribeOpts.noRepeatNgramSize"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">temperature</label>
+                <input type="number" min="0" max="1" step="0.1" x-model.number="transcribeOpts.temperature"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">fallback step</label>
+                <input type="number" min="0" max="1" step="0.1" x-model.number="transcribeOpts.temperatureIncrementOnFallback"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">VAD chunk(s)</label>
+                <input type="number" min="5" max="60" x-model.number="transcribeOpts.vadChunkSize"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">no speech threshold</label>
+                <input type="number" min="0" max="1" step="0.01" x-model.number="transcribeOpts.noSpeechThreshold"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">VAD onset</label>
+                <input type="number" min="0.1" max="0.9" step="0.01" x-model.number="transcribeOpts.vadOnset"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">VAD offset</label>
+                <input type="number" min="0.1" max="0.9" step="0.01" x-model.number="transcribeOpts.vadOffset"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">compression ratio</label>
+                <input type="number" min="1" max="4" step="0.1" x-model.number="transcribeOpts.compressionRatioThreshold"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-400 mb-1">log prob threshold</label>
+                <input type="number" min="-3" max="0" step="0.1" x-model.number="transcribeOpts.logProbThreshold"
+                       class="w-full panel rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs text-gray-300">
+              <input type="checkbox" x-model="transcribeOpts.conditionOnPreviousText" class="h-4 w-4 accent-violet-500">
+              <span>启用上一段文本续写提示</span>
+            </label>
+
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1">初始提示词</label>
+              <textarea x-model="transcribeOpts.initialPrompt" rows="3"
+                        class="w-full panel rounded-md px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-violet-500"
+                        placeholder="留空则对中文自动使用内置“简体中文双人对谈逐字稿”提示词"></textarea>
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1">Hotwords / 行业词</label>
+              <textarea x-model="transcribeOpts.hotwords" rows="2"
+                        class="w-full panel rounded-md px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-violet-500"
+                        placeholder="可填品牌名、人名、行业词；留空则不传"></textarea>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div class="mt-6 flex gap-2">
@@ -780,32 +1199,152 @@
     </div>
   </div>
 
-  <!-- =========================== JOB PROGRESS MODAL =========================== -->
-  <div class="modal-wrap" x-show="job" x-transition.opacity>
-    <div class="panel rounded-2xl p-6 w-full max-w-lg">
-      <div class="flex items-center justify-between mb-4">
-        <div class="text-lg font-semibold" x-text="job?.type === 'transcribe' ? '🎙️ 正在转录…' : '💾 正在导出视频…'"></div>
-        <span class="text-xs text-gray-500 font-mono" x-text="job && ('已用 ' + fmtElapsed(job.elapsed))"></span>
+  <!-- =========================== ANALYZE MODAL =========================== -->
+  <div class="modal-wrap" x-show="showAnalyzeModal" x-transition.opacity
+      @click.self="showAnalyzeModal = false" @keydown.escape.window="showAnalyzeModal = false">
+    <div class="panel rounded-2xl p-6 w-full max-w-3xl">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-lg font-semibold">⚙ AI 设置 / LLM 分析</div>
+        <button class="text-gray-500 hover:text-white" @click="showAnalyzeModal = false">✕</button>
+      </div>
+      <div class="text-xs text-gray-500 mb-5">这里统一管理 OpenAI 兼容接口、系统提示词和用户模板词；配置完成后可以直接把当前逐字稿回填成可编辑 JSON。</div>
+
+      <div class="grid grid-cols-2 gap-5 text-sm">
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Base URL</label>
+            <input x-model.trim="promptConfig.provider.base_url" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500" placeholder="https://api.openai.com/v1">
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">API Key</label>
+            <input x-model.trim="promptConfig.provider.api_key" type="password" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500" placeholder="sk-...">
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Model</label>
+            <input x-model.trim="promptConfig.provider.model" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500" placeholder="gpt-4.1 / deepseek-chat / ...">
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">系统提示词</label>
+            <textarea x-model="promptConfig.system_prompt" rows="10" class="w-full panel-2 rounded-md px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-violet-500"></textarea>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">模板</label>
+            <select x-model="promptConfig.selected_template_id" @change="syncPromptDraft()" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+              <template x-for="tpl in promptConfig.templates" :key="tpl.id">
+                <option :value="tpl.id" x-text="tpl.name"></option>
+              </template>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">模板名称</label>
+            <input x-model.trim="promptDraft.name" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500" placeholder="短视频精剪">
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">用户提示词模板</label>
+            <textarea x-model="promptDraft.prompt" rows="12" class="w-full panel-2 rounded-md px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-violet-500"></textarea>
+          </div>
+          <div class="flex gap-2">
+            <button class="flex-1 panel-2 rounded-md py-2 text-xs" @click="addTemplate()">新增模板</button>
+            <button class="flex-1 panel-2 rounded-md py-2 text-xs" @click="updateTemplate()">更新模板</button>
+            <button class="flex-1 panel-2 rounded-md py-2 text-xs hover:border-red-500/50" @click="deleteTemplate()">删除模板</button>
+          </div>
+        </div>
       </div>
 
-      <!-- Progress bar -->
-      <div class="h-2 bg-[var(--panel-2)] rounded-full overflow-hidden mb-2">
+      <div class="mt-5 flex gap-2">
+        <button class="flex-1 panel-2 rounded-md py-2 text-sm" @click="savePromptConfig()">保存配置</button>
+        <button class="flex-1 btn-primary rounded-md py-2 text-sm" @click="runAnalyze()" :disabled="analyzeBusy || !segments.length">
+          <span x-show="!analyzeBusy">运行分析</span>
+          <span x-show="analyzeBusy">⏳ 分析中…</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================== FLOATING JOB DOCK =========================== -->
+  <div class="job-dock" x-show="job" x-transition.opacity>
+    <div class="job-card rounded-2xl p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="text-sm font-semibold text-white" x-text="jobTitle(job)"></div>
+            <span class="job-pill uppercase"
+                  :class="jobStatusClass(job)"
+                  x-text="jobStatusLabel(job)"></span>
+            <span class="text-[11px] text-gray-500 font-mono tabular-nums" x-text="job && ('已用 ' + fmtElapsed(jobElapsed(job)))"></span>
+          </div>
+          <div class="mt-1 text-[11px] text-gray-500 truncate" x-show="job?.video_path" x-text="job?.video_path"></div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button class="job-chip-btn text-sm" @click="toggleJobMinimized()" :title="jobMinimized ? '展开任务详情' : '收起任务详情'">
+            <span x-text="jobMinimized ? '▴' : '▾'"></span>
+          </button>
+          <button class="job-chip-btn text-sm"
+                  @click="dismissJob()"
+                  :title="jobClosable(job) ? '关闭任务面板' : '最小化到悬浮窗，任务会继续运行'">
+            <span x-text="jobClosable(job) ? '✕' : '—'"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-3 h-2 bg-[var(--panel-2)] rounded-full overflow-hidden">
         <div class="h-full rounded-full transition-all"
              :class="job?.status === 'error' ? 'bg-red-500' : 'shimmer'"
              :style="`width: ${Math.max(5, (job?.progress||0) * 100)}%`"></div>
       </div>
-      <div class="text-xs text-gray-400 mb-4" x-text="job ? Math.round((job.progress||0) * 100) + '%' : ''"></div>
 
-      <!-- Log tail -->
-      <pre class="panel-2 rounded-md p-3 text-[11px] font-mono text-gray-400 max-h-48 overflow-y-auto whitespace-pre-wrap" x-text="job?.stdout_tail || ''"></pre>
-
-      <div class="mt-4 text-xs text-gray-500" x-show="job?.type === 'transcribe'">
-        首次运行会下载 ~3GB 模型，请耐心等待。不要关闭这个窗口。
+      <div class="mt-3 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-sm text-white" x-text="job?.phase_label || '处理中…'"></div>
+          <div class="text-[11px] text-gray-500 leading-relaxed" x-text="job?.phase_detail || ''"></div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs text-gray-300 font-mono tabular-nums" x-text="job ? Math.round((job.progress||0) * 100) + '%' : ''"></div>
+          <div class="text-[11px] text-gray-500 font-mono tabular-nums" x-show="job?.phase_label" x-text="'阶段 ' + Math.round((job?.phase_progress||0) * 100) + '%'"></div>
+        </div>
       </div>
-      <div class="mt-4 text-xs text-red-400" x-show="job?.status === 'error'" x-text="'错误：' + (job?.error || '未知')"></div>
 
-      <div class="mt-5 flex gap-2" x-show="job?.status === 'done' || job?.status === 'error'">
-        <button class="flex-1 panel-2 rounded-md py-2 text-sm" @click="job = null">关闭</button>
+      <div class="mt-3" x-show="job?.phase_label && !jobMinimized">
+        <div class="h-1.5 bg-[var(--panel-2)] rounded-full overflow-hidden">
+          <div class="h-full bg-violet-400/90 transition-all"
+               :style="`width: ${Math.max(3, (job?.phase_progress||0) * 100)}%`"></div>
+        </div>
+      </div>
+
+      <div class="mt-3 text-xs text-gray-500" x-show="job?.type === 'transcribe' && !jobMinimized">
+        刷新页面也不会丢进度，任务会继续在后台运行。
+      </div>
+      <div class="mt-3 text-xs text-red-400" x-show="job?.status === 'error'" x-text="'错误：' + (job?.error || '未知')"></div>
+
+      <pre class="job-log mt-3 panel-2 rounded-md p-3 text-[11px] font-mono text-gray-400 whitespace-pre-wrap"
+           x-show="!jobMinimized"
+           x-text="job?.stdout_tail || ''"></pre>
+
+      <div class="mt-4 flex gap-2 flex-wrap" x-show="job?.status === 'done' || job?.status === 'error'">
+        <button class="panel-2 rounded-md px-4 py-2 text-sm" @click="dismissJob()">关闭</button>
+        <button class="panel-2 rounded-md px-4 py-2 text-sm"
+                x-show="job?.status === 'done' && job?.type === 'transcribe'"
+                @click="reloadSelections()">
+          加载转录结果
+        </button>
+        <button class="panel-2 rounded-md px-4 py-2 text-sm"
+                x-show="job?.status === 'done' && job?.type === 'analyze'"
+                @click="reloadSelections()">
+          加载分析结果
+        </button>
+        <button class="panel-2 rounded-md px-4 py-2 text-sm"
+                x-show="job?.status === 'done' && job?.type === 'preview' && job?.result?.inline_url"
+                @click="activatePreviewResult(job)">
+          打开成片预览
+        </button>
+        <button class="panel-2 rounded-md px-4 py-2 text-sm"
+                x-show="job?.status === 'done' && (job?.type === 'cut' || job?.type === 'jianying') && job?.result?.download_url"
+                @click="downloadJobResult(job)">
+          下载结果
+        </button>
       </div>
     </div>
   </div>
@@ -825,6 +1364,9 @@
         <div class="text-gray-400">跳到当前段开头</div><div><kbd>0</kbd></div>
         <div class="text-red-400">💣 删除当前段</div><div><kbd>X</kbd></div>
         <div class="inline-flex items-center gap-1 text-amber-400"><span class="coin"></span> 标为金句</div><div><kbd>H</kbd></div>
+        <div class="inline-flex items-center gap-1 text-sky-400"><span class="badge-icon q">?</span> 标为问题</div><div><kbd>Q</kbd></div>
+        <div class="inline-flex items-center gap-1 text-emerald-400"><span class="badge-icon a">答</span> 标为回答</div><div><kbd>A</kbd></div>
+        <div class="inline-flex items-center gap-1 text-rose-400"><span class="badge-icon e">!</span> 标为情绪点</div><div><kbd>E</kbd></div>
         <div class="text-gray-400">清空当前段标签</div><div><kbd>Z</kbd></div>
         <div class="text-gray-400">切换 原片 / ✂ 成片</div><div><kbd>P</kbd></div>
       </div>
@@ -840,6 +1382,13 @@
   const SPEAKER_PALETTE = [
     '#a78bfa','#f472b6','#38bdf8','#f59e0b','#34d399','#f87171','#fbbf24','#60a5fa','#c084fc','#fb7185',
   ];
+  const PREVIEW_WORD_LEFT_PAD = 0.035;
+  const PREVIEW_WORD_RIGHT_PAD = 0.055;
+  const PREVIEW_WORD_RIGHT_PAD_ENDER = 0.12;
+  const PREVIEW_KEEP_GAP = 0.08;
+  const PREVIEW_MERGE_GAP = 0.06;
+  const DISPLAY_ROW_MERGE_GAP = 1.0;
+  const SENTENCE_ENDERS = new Set(['。', '！', '!', '？', '?', '…']);
 
   async function api(path, opts = {}) {
     const r = await fetch(path, opts);
@@ -858,13 +1407,20 @@
       speakers: [],
       speakerNames: {},
       duration: 0,
+      displayTime: 0,
 
       currentTime: 0,
       playing: false,
       playbackRate: 1,
       previewMode: false,
+      supportsWordEditing: true,
+      sourceKind: '',
+      analysis: {},
+      aiAutoMode: false,
 
       activeId: null,
+      selectedId: null,
+      selectedRowKey: null,
       filter: 'all',
       search: '',
 
@@ -872,35 +1428,94 @@
       showShortcuts: false,
       showTranscribeModal: false,
       showSuggestModal: false,
+      showAnalyzeModal: false,
 
       // suggestion state
-      aiAutoMode: true,            // when ON, suggestions run automatically after transcript loads
       hasSuggestions: false,
-      suggestionStats: { cut: 0, hi: 0 },
+      suggestionStats: { cut: 0, hi: 0, question: 0, answer: 0, emotion: 0 },
       suggestOpts: { targetRatio: 0.7, stripFillers: true, speakerWeights: {} },
       suggestBusy: false,
+      analyzeBusy: false,
 
       // transcribe
-      transcribeOpts: { numSpeakers: null, language: 'zh', model: 'large-v3' },
+      transcribeOpts: {
+        numSpeakers: null,
+        language: 'zh',
+        model: 'large-v3',
+        speakerMode: 'mixdown_diarize',
+        batchSize: 8,
+        beamSize: 8,
+        bestOf: 5,
+        patience: 1.2,
+        repetitionPenalty: 1.05,
+        noRepeatNgramSize: 4,
+        temperature: 0.0,
+        temperatureIncrementOnFallback: 0.2,
+        compressionRatioThreshold: 2.2,
+        logProbThreshold: -1.0,
+        noSpeechThreshold: 0.45,
+        vadChunkSize: 20,
+        vadOnset: 0.42,
+        vadOffset: 0.30,
+        conditionOnPreviousText: false,
+        forceSimplified: true,
+        initialPrompt: '',
+        hotwords: '',
+      },
+
+      // llm config
+      promptConfig: {
+        provider: { base_url: '', api_key: '', model: '' },
+        system_prompt: '',
+        templates: [],
+        selected_template_id: '',
+      },
+      promptDraft: {
+        name: '',
+        prompt: '',
+      },
 
       // export
+      exportTarget: 'video',      // 'video' or 'jianying'
       exportFormat: 'mp4',         // 'mp4' or 'mov'
+      jianyingDraftName: '',
+      exportOpts: {
+        removeBreaths: true,
+      },
+      previewAssetUrl: '',
+      previewDirty: true,
+      previewBusy: false,
+      renderedPreviewActive: false,
+      originalVideoUrl: '',
+      previewTimelineData: [],
+      expandedDeletedGroups: {},
 
       // video picker
       picking: false,
 
       // job polling
       job: null,
+      jobMinimized: false,
+      nowTs: Math.floor(Date.now() / 1000),
       _pollTimer: null,
+      _persistServerTimer: null,
+      _jobOnDone: null,
+      _handledJobs: {},
+      _previewAnchorSourceTime: null,
+      _clockTimer: null,
 
       // ============ INIT ============
       async init() {
         window.addEventListener('keydown', (e) => {
           const t = e.target;
           if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-          if (this.job || this.showTranscribeModal || this.showSuggestModal) return;
+          if (this.showTranscribeModal || this.showSuggestModal || this.showAnalyzeModal) return;
           this.handleKey(e);
         });
+        this.restoreJobUiState();
+        this._clockTimer = setInterval(() => {
+          this.nowTs = Math.floor(Date.now() / 1000);
+        }, 1000);
 
         // Detect server mode
         try {
@@ -908,10 +1523,17 @@
           this.serverMode = true;
           this.videoPath = state.video_path;
           this.videoName = state.video_name;
-          if (state.video_url) this.$refs.video.src = state.video_url;
-          if (state.has_transcript) {
+          if (state.video_url) {
+            this.originalVideoUrl = state.video_url + '?t=' + Date.now();
+            this.$refs.video.src = this.originalVideoUrl;
+          }
+          await this.loadPromptConfig();
+          if (state.has_selections && state.selections_url) {
+            await this.loadSelectionsFromUrl(state.selections_url);
+          } else if (state.has_transcript && state.transcript_url) {
             await this.loadTranscriptFromUrl(state.transcript_url);
           }
+          await this.reconnectJob(state);
         } catch (_) {
           this.serverMode = false;
         }
@@ -923,7 +1545,17 @@
         if (!f) return;
         const url = URL.createObjectURL(f);
         this.$refs.video.src = url;
+        this.originalVideoUrl = url;
+        this.previewAssetUrl = '';
+        this.previewTimelineData = [];
+        this.previewDirty = true;
+        this.renderedPreviewActive = false;
+        this.previewMode = false;
+        this.selectedId = null;
+        this.selectedRowKey = null;
+        this.queueRowSelectionSync();
         this.videoName = f.name;
+        this.jianyingDraftName = '';
       },
       async loadTranscriptLocal(e) {
         const f = e.target.files?.[0];
@@ -933,7 +1565,71 @@
       async loadSelectionsLocal(e) {
         const f = e.target.files?.[0];
         if (!f) return;
-        this.applySelections(JSON.parse(await f.text()));
+        await this.applySelections(JSON.parse(await f.text()));
+      },
+      async loadPromptConfig() {
+        if (!this.serverMode) return;
+        const cfg = await api('/api/config/prompts');
+        this.promptConfig = {
+          provider: { base_url: '', api_key: '', model: '', ...(cfg.provider || {}) },
+          system_prompt: cfg.system_prompt || '',
+          templates: Array.isArray(cfg.templates) ? cfg.templates : [],
+          selected_template_id: cfg.selected_template_id || '',
+        };
+        this.syncPromptDraft();
+      },
+      async savePromptConfig() {
+        if (!this.serverMode) return;
+        if (this.promptConfig.selected_template_id) {
+          this.promptConfig.templates = this.promptConfig.templates.map(t => t.id === this.promptConfig.selected_template_id
+            ? { ...t, name: (this.promptDraft.name || '').trim() || t.name, prompt: (this.promptDraft.prompt || '').trim() || t.prompt }
+            : t);
+        }
+        const resp = await api('/api/config/prompts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.promptConfig),
+        });
+        this.promptConfig = {
+          provider: { base_url: '', api_key: '', model: '', ...(resp.provider || {}) },
+          system_prompt: resp.system_prompt || '',
+          templates: Array.isArray(resp.templates) ? resp.templates : [],
+          selected_template_id: resp.selected_template_id || '',
+        };
+        this.syncPromptDraft();
+      },
+      syncPromptDraft() {
+        const selected = this.currentTemplate();
+        this.promptDraft.name = selected?.name || '';
+        this.promptDraft.prompt = selected?.prompt || '';
+      },
+      currentTemplate() {
+        return this.promptConfig.templates.find(t => t.id === this.promptConfig.selected_template_id) || this.promptConfig.templates[0] || null;
+      },
+      selectTemplate(templateId) {
+        this.promptConfig.selected_template_id = templateId;
+        this.syncPromptDraft();
+      },
+      addTemplate() {
+        const name = (this.promptDraft.name || '').trim() || `模板 ${this.promptConfig.templates.length + 1}`;
+        const prompt = (this.promptDraft.prompt || '').trim();
+        if (!prompt) return alert('请先填写用户提示词模板');
+        const item = { id: (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10)), name, prompt };
+        this.promptConfig.templates = [...this.promptConfig.templates, item];
+        this.promptConfig.selected_template_id = item.id;
+        this.syncPromptDraft();
+      },
+      updateTemplate() {
+        const id = this.promptConfig.selected_template_id;
+        if (!id) return;
+        this.promptConfig.templates = this.promptConfig.templates.map(t => t.id === id ? { ...t, name: (this.promptDraft.name || '').trim() || t.name, prompt: (this.promptDraft.prompt || '').trim() || t.prompt } : t);
+      },
+      deleteTemplate() {
+        const id = this.promptConfig.selected_template_id;
+        if (!id) return;
+        this.promptConfig.templates = this.promptConfig.templates.filter(t => t.id !== id);
+        this.promptConfig.selected_template_id = this.promptConfig.templates[0]?.id || '';
+        this.syncPromptDraft();
       },
 
       // ============ VIDEO PICKER (server mode) ============
@@ -948,14 +1644,28 @@
             this.segments = [];
             this.speakers = [];
             this.hasSuggestions = false;
-            this.suggestionStats = { cut: 0, hi: 0 };
+            this.suggestionStats = { cut: 0, hi: 0, question: 0, answer: 0, emotion: 0 };
             this.activeId = null;
+            this.previewAssetUrl = '';
+            this.previewTimelineData = [];
+            this.previewDirty = true;
+            this.renderedPreviewActive = false;
+            this.previewMode = false;
+            this.currentTime = 0;
+            this.displayTime = 0;
+            this.selectedId = null;
+            this.selectedRowKey = null;
+            this.queueRowSelectionSync();
             this.videoPath = resp.video_path;
             this.videoName = resp.video_name;
+            this.jianyingDraftName = '';
             // Bust browser video cache by adding a timestamp
-            this.$refs.video.src = '/api/video?t=' + Date.now();
+            this.originalVideoUrl = '/api/video?t=' + Date.now();
+            this.$refs.video.src = this.originalVideoUrl;
             // If a transcript sits next to the new video, auto-load
-            if (resp.has_transcript) {
+            if (resp.has_selections) {
+              await this.loadSelectionsFromUrl('/api/selections?t=' + Date.now());
+            } else if (resp.has_transcript) {
               await this.loadTranscriptFromUrl('/api/transcript?t=' + Date.now());
             }
           }
@@ -967,35 +1677,275 @@
       },
 
       // ============ SERVER transcript loader ============
-      async loadTranscriptFromUrl(url) {
+      async loadTranscriptFromUrl(url, options = {}) {
         const data = await api(url);
-        await this.applyTranscript(data);
+        await this.applyTranscript(data, options);
+      },
+      async loadSelectionsFromUrl(url, options = {}) {
+        const data = await api(url);
+        await this.applySelections(data, options);
       },
 
-      async applyTranscript(data) {
+      async applyTranscript(data, options = {}) {
         if (!data.segments || !Array.isArray(data.segments)) {
           alert('不是合法的 transcript.json');
           return;
         }
+        await this.applySelections(data, options);
+      },
+
+      async applySelections(data, options = {}) {
+        if (!data.segments || !Array.isArray(data.segments)) {
+          alert('不是合法的 transcript/selections JSON');
+          return;
+        }
+        const skipLocalRestore = !!options.skipLocalRestore;
         this.duration = data.duration || 0;
+        this.previewDirty = true;
+        this.previewTimelineData = [];
+        this.expandedDeletedGroups = {};
+        this.supportsWordEditing = !!data.supports_word_editing || data.segments.some(s => Array.isArray(s.words) && s.words.length > 0);
+        this.sourceKind = data.source_kind || (this.supportsWordEditing ? 'transcript' : 'legacy_transcript');
+        this.analysis = data.analysis || {};
         this.segments = data.segments.map((s, i) => ({
           id: s.id ?? i,
           start: +s.start,
           end: +s.end,
           speaker: s.speaker || 'UNKNOWN',
           text: s.text || '',
-          tags: [],
+          tags: [...(s.tags || [])],
+          items: Array.isArray(s.items) ? s.items.map((it, j) => ({
+            id: it.id ?? `${s.id ?? i}:i${j}`,
+            type: it.type || 'word',
+            text: it.text || '',
+            start: +it.start,
+            end: +it.end,
+            cut: !!it.cut,
+            cut_reason: it.cut_reason || '',
+            source: it.source || '',
+            speaker: it.speaker || s.speaker || 'UNKNOWN',
+          })) : [],
           sourceIsAI: false,
         }));
-        this.speakers = Array.from(new Set(this.segments.map(s => s.speaker))).sort();
-        // Initialize speaker weights
-        this.speakers.forEach(sp => { if (!(sp in this.suggestOpts.speakerWeights)) this.suggestOpts.speakerWeights[sp] = 1.0; });
-        this.tryRestore();
-        // Auto-run AI suggestions (only if server mode + toggle is on + no existing user tags)
-        const hasUserTags = this.segments.some(s => s.tags.length > 0);
-        if (this.serverMode && this.aiAutoMode && !hasUserTags) {
-          this.runSuggestSilent();
+        if (!this.segments.some(s => s.id === this.activeId)) {
+          this.activeId = this.segments[0]?.id ?? null;
         }
+        if (!this.segments.some(s => s.id === this.selectedId)) {
+          this.selectedId = this.activeId;
+        }
+        this.speakers = Array.from(new Set(this.segments.map(s => s.speaker))).sort();
+        if (data.channel_map) {
+          for (const [speaker, channel] of Object.entries(data.channel_map)) {
+            if (!this.speakerNames[speaker]) {
+              this.speakerNames[speaker] = channel === 'left' ? '左声道' : (channel === 'right' ? '右声道' : channel);
+            }
+          }
+        }
+        if (data.speaker_names) this.speakerNames = { ...this.speakerNames, ...data.speaker_names };
+        this.speakers.forEach(sp => { if (!(sp in this.suggestOpts.speakerWeights)) this.suggestOpts.speakerWeights[sp] = 1.0; });
+        if (!skipLocalRestore) {
+          this.tryRestore();
+        }
+        this.selectedRowKey = this.rowKeyForSegmentId(this.selectedId) || this.rowKeyForSegmentId(this.activeId) || null;
+        this.queueRowSelectionSync();
+        this.hasSuggestions = this.segments.some(s => s.tags.length > 0);
+        const normalizedStats = this.normalizeSuggestionStats(data.analysis || data.suggestion_stats || {});
+        const tagStats = this.tagStatsFromSegments();
+        this.suggestionStats = {
+          cut: normalizedStats.cut || tagStats.cut,
+          hi: normalizedStats.hi || tagStats.hi,
+          question: normalizedStats.question || tagStats.question,
+          answer: normalizedStats.answer || tagStats.answer,
+          emotion: normalizedStats.emotion || tagStats.emotion,
+        };
+        if (skipLocalRestore) {
+          this.persist();
+        }
+      },
+      jobStorageKey() { return 'podcut:job-resume'; },
+      jobUiStorageKey() { return 'podcut:job-ui'; },
+      rememberJob(jobId) {
+        try {
+          localStorage.setItem(this.jobStorageKey(), JSON.stringify({ id: jobId, at: Date.now() }));
+        } catch (_) {}
+      },
+      rememberedJobId() {
+        try {
+          const raw = localStorage.getItem(this.jobStorageKey());
+          if (!raw) return '';
+          return JSON.parse(raw)?.id || '';
+        } catch (_) {
+          return '';
+        }
+      },
+      clearRememberedJob() {
+        try {
+          localStorage.removeItem(this.jobStorageKey());
+        } catch (_) {}
+      },
+      persistJobUiState() {
+        try {
+          localStorage.setItem(this.jobUiStorageKey(), JSON.stringify({ minimized: !!this.jobMinimized }));
+        } catch (_) {}
+      },
+      restoreJobUiState() {
+        try {
+          const raw = localStorage.getItem(this.jobUiStorageKey());
+          if (!raw) return;
+          this.jobMinimized = !!JSON.parse(raw)?.minimized;
+        } catch (_) {}
+      },
+      jobTitle(job) {
+        if (!job) return '';
+        if (job.type === 'transcribe') return '🎙️ 正在转录';
+        if (job.type === 'preview') return '🎬 正在生成成片预览';
+        if (job.type === 'jianying') return '🧩 正在导出剪映工程';
+        if (job.type === 'analyze') return '🤖 正在调用大模型';
+        return '💾 正在导出视频';
+      },
+      jobStatusLabel(job) {
+        if (!job) return '';
+        if (job.status === 'done') return '完成';
+        if (job.status === 'error') return '失败';
+        return '进行中';
+      },
+      jobStatusClass(job) {
+        if (!job) return '';
+        if (job.status === 'done') return 'done';
+        if (job.status === 'error') return 'error';
+        return 'running';
+      },
+      jobElapsed(job) {
+        if (!job) return 0;
+        if (job.status === 'pending' || job.status === 'running') {
+          const live = job.started_at ? Math.max(0, Math.floor(this.nowTs - Number(job.started_at))) : 0;
+          return Math.max(Number(job.elapsed || 0), live);
+        }
+        return Number(job.elapsed || 0);
+      },
+      jobClosable(job) {
+        return !job || (job.status !== 'pending' && job.status !== 'running');
+      },
+      toggleJobMinimized() {
+        this.jobMinimized = !this.jobMinimized;
+        this.persistJobUiState();
+      },
+      dismissJob() {
+        if (!this.job) return;
+        if (!this.jobClosable(this.job)) {
+          this.jobMinimized = true;
+          this.persistJobUiState();
+          return;
+        }
+        clearTimeout(this._pollTimer);
+        this._pollTimer = null;
+        this._jobOnDone = null;
+        this.job = null;
+        this.jobMinimized = false;
+        this.clearRememberedJob();
+        this.persistJobUiState();
+      },
+      async reconnectJob(state = null) {
+        if (!this.serverMode) return;
+        const activeJobId = state?.active_job?.id || '';
+        const rememberedJobId = this.rememberedJobId();
+        const resumeId = activeJobId || rememberedJobId;
+        if (!resumeId) return;
+        await this.attachJob(resumeId);
+      },
+      async attachJob(jobId, onDone = null) {
+        if (!jobId) return false;
+        clearTimeout(this._pollTimer);
+        this._pollTimer = null;
+        this._jobOnDone = onDone;
+        this.rememberJob(jobId);
+        try {
+          const snapshot = await api(`/api/jobs/${jobId}`);
+          if (this.videoPath && snapshot?.video_path && snapshot.video_path !== this.videoPath && !['pending', 'running'].includes(snapshot.status)) {
+            this.clearRememberedJob();
+            return false;
+          }
+          await this.handleJobSnapshot(snapshot);
+          if (snapshot.status === 'pending' || snapshot.status === 'running') {
+            this.pollJob(jobId);
+          }
+          return true;
+        } catch (_) {
+          this.clearRememberedJob();
+          return false;
+        }
+      },
+      async handleJobSnapshot(job) {
+        this.job = job;
+        if (!job) return;
+        if (job.status === 'done' || job.status === 'error') {
+          await this.handleJobSettled(job);
+        }
+      },
+      async handleJobSettled(job) {
+        if (!job || this._handledJobs[job.id]) return;
+        this._handledJobs[job.id] = true;
+        clearTimeout(this._pollTimer);
+        this._pollTimer = null;
+
+        if (job.status === 'done') {
+          if (job.type === 'transcribe' || job.type === 'analyze') {
+            await this.reloadSelections();
+          } else if (job.type === 'preview') {
+            this.previewBusy = false;
+            if (job.result?.inline_url) {
+              this.previewAssetUrl = this.inlinePreviewUrl(job.result.inline_url);
+              this.previewTimelineData = Array.isArray(job.result?.preview_timeline) ? job.result.preview_timeline.map(item => ({
+                source_start: +item.source_start,
+                source_end: +item.source_end,
+                preview_start: +item.preview_start,
+                preview_end: +item.preview_end,
+              })) : [];
+              this.previewDirty = false;
+              if (this.previewMode) {
+                await this.useRenderedPreview(this._previewAnchorSourceTime ?? this.currentTime);
+              }
+            }
+            this._previewAnchorSourceTime = null;
+          }
+          if (this._jobOnDone) {
+            await this._jobOnDone(job);
+          }
+        } else if (job.type === 'preview') {
+          this.previewBusy = false;
+          this.previewMode = false;
+          this.renderedPreviewActive = false;
+          this.previewTimelineData = [];
+          this._previewAnchorSourceTime = null;
+        }
+        this._jobOnDone = null;
+      },
+      inlinePreviewUrl(url) {
+        if (!url) return '';
+        return `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+      },
+      async activatePreviewResult(job = this.job) {
+        if (!job?.result?.inline_url) return;
+        this.previewMode = true;
+        this.previewAssetUrl = this.inlinePreviewUrl(job.result.inline_url);
+        this.previewTimelineData = Array.isArray(job.result?.preview_timeline) ? job.result.preview_timeline.map(item => ({
+          source_start: +item.source_start,
+          source_end: +item.source_end,
+          preview_start: +item.preview_start,
+          preview_end: +item.preview_end,
+        })) : [];
+        this.previewDirty = false;
+        await this.useRenderedPreview(this.currentTime);
+      },
+      downloadJobResult(job = this.job) {
+        const url = job?.result?.download_url;
+        if (!url) return;
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
       },
 
       async runSuggestSilent() {
@@ -1004,7 +1954,7 @@
             speaker_weights: this.suggestOpts.speakerWeights,
             target_ratio: this.suggestOpts.targetRatio,
             strip_fillers: this.suggestOpts.stripFillers,
-            segments: this.segments.map(s => ({ id: s.id, start: s.start, end: s.end, speaker: s.speaker, text: s.text })),
+            segments: this.segments.map(s => ({ id: s.id, start: s.start, end: s.end, speaker: s.speaker, text: this.segmentShownText(s) })),
           };
           const resp = await api('/api/suggest', {
             method: 'POST',
@@ -1018,10 +1968,7 @@
             return s;
           });
           this.hasSuggestions = true;
-          this.suggestionStats = {
-            cut: resp.meta.suggested_cuts,
-            hi: resp.meta.suggested_highlights,
-          };
+          this.suggestionStats = this.normalizeSuggestionStats(resp.meta);
           this.persist();
         } catch (e) {
           console.warn('auto suggest failed:', e.message);
@@ -1030,19 +1977,12 @@
 
       async toggleAutoSuggest() {
         if (!this.segments.length) return;
-        this.aiAutoMode = !this.aiAutoMode;
-        if (this.aiAutoMode) {
-          await this.runSuggestSilent();
-        } else {
-          this.clearSuggestions();
-        }
-      },
-
-      applySelections(data) {
-        const byId = new Map(data.segments.map(s => [s.id, s.tags || []]));
-        this.segments = this.segments.map(s => ({ ...s, tags: [...(byId.get(s.id) || [])] }));
-        if (data.speaker_names) this.speakerNames = data.speaker_names;
+        const enabling = !this.aiAutoMode;
+        this.aiAutoMode = enabling;
         this.persist();
+        if (enabling && !this.hasSuggestions && !this.hasAnyMarks()) {
+          await this.runSuggestSilent();
+        }
       },
 
       // ============ TRANSCRIBE ============
@@ -1056,12 +1996,32 @@
       async startTranscribe() {
         this.showTranscribeModal = false;
         try {
+          const speakerMode = this.transcribeOpts.speakerMode;
           const payload = {
             type: 'transcribe',
             params: {
-              num_speakers: this.transcribeOpts.numSpeakers || undefined,
+              num_speakers: speakerMode === 'stereo_channels' ? undefined : (this.transcribeOpts.numSpeakers || undefined),
               language: this.transcribeOpts.language,
               model: this.transcribeOpts.model,
+              speaker_mode: speakerMode,
+              batch_size: this.transcribeOpts.batchSize || undefined,
+              beam_size: this.transcribeOpts.beamSize || undefined,
+              best_of: this.transcribeOpts.bestOf || undefined,
+              patience: this.transcribeOpts.patience ?? undefined,
+              repetition_penalty: this.transcribeOpts.repetitionPenalty ?? undefined,
+              no_repeat_ngram_size: this.transcribeOpts.noRepeatNgramSize ?? undefined,
+              temperature: this.transcribeOpts.temperature ?? undefined,
+              temperature_increment_on_fallback: this.transcribeOpts.temperatureIncrementOnFallback ?? undefined,
+              compression_ratio_threshold: this.transcribeOpts.compressionRatioThreshold ?? undefined,
+              log_prob_threshold: this.transcribeOpts.logProbThreshold ?? undefined,
+              no_speech_threshold: this.transcribeOpts.noSpeechThreshold ?? undefined,
+              vad_chunk_size: this.transcribeOpts.vadChunkSize || undefined,
+              vad_onset: this.transcribeOpts.vadOnset ?? undefined,
+              vad_offset: this.transcribeOpts.vadOffset ?? undefined,
+              condition_on_previous_text: !!this.transcribeOpts.conditionOnPreviousText,
+              force_simplified: !!this.transcribeOpts.forceSimplified,
+              initial_prompt: (this.transcribeOpts.initialPrompt || '').trim() || undefined,
+              hotwords: (this.transcribeOpts.hotwords || '').trim() || undefined,
             }
           };
           const { job_id } = await api('/api/jobs', {
@@ -1069,12 +2029,9 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
-          this.pollJob(job_id, async (j) => {
-            if (j.status === 'done') {
-              const state = await api('/api/state');
-              if (state.has_transcript) await this.loadTranscriptFromUrl(state.transcript_url);
-            }
-          });
+          this.jobMinimized = false;
+          this.persistJobUiState();
+          await this.attachJob(job_id);
         } catch (e) {
           alert('启动转录失败: ' + e.message);
         }
@@ -1097,7 +2054,7 @@
             speaker_weights: this.suggestOpts.speakerWeights,
             target_ratio: this.suggestOpts.targetRatio,
             strip_fillers: this.suggestOpts.stripFillers,
-            segments: this.segments.map(s => ({ id: s.id, start: s.start, end: s.end, speaker: s.speaker, text: s.text })),
+            segments: this.segments.map(s => ({ id: s.id, start: s.start, end: s.end, speaker: s.speaker, text: this.segmentShownText(s) })),
           };
           const resp = await api('/api/suggest', {
             method: 'POST',
@@ -1112,10 +2069,7 @@
             return { ...s, tags: [], sourceIsAI: false };
           });
           this.hasSuggestions = true;
-          this.suggestionStats = {
-            cut: resp.meta.suggested_cuts,
-            hi: resp.meta.suggested_highlights,
-          };
+          this.suggestionStats = this.normalizeSuggestionStats(resp.meta);
           this.showSuggestModal = false;
           this.persist();
         } catch (e) {
@@ -1124,30 +2078,291 @@
           this.suggestBusy = false;
         }
       },
+      async openAnalyzeModal() {
+        if (!this.serverMode) { alert('LLM 分析需要服务器模式'); return; }
+        await this.loadPromptConfig();
+        this.showAnalyzeModal = true;
+        this.syncPromptDraft();
+      },
+      async runAnalyze() {
+        if (!this.segments.length) { alert('先加载转录稿'); return; }
+        this.analyzeBusy = true;
+        try {
+          await this.savePromptConfig();
+          const selections = this.buildSelectionsPayload();
+          const template = this.currentTemplate();
+          const { job_id } = await api('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'analyze',
+              selections,
+              template_id: this.promptConfig.selected_template_id,
+              user_prompt: this.promptDraft.prompt || template?.prompt || '',
+              system_prompt: this.promptConfig.system_prompt,
+            }),
+          });
+          this.showAnalyzeModal = false;
+          this.jobMinimized = false;
+          this.persistJobUiState();
+          await this.attachJob(job_id);
+        } catch (e) {
+          alert('LLM 分析失败: ' + e.message);
+        } finally {
+          this.analyzeBusy = false;
+        }
+      },
+      async reloadSelections() {
+        try {
+          const state = await api('/api/state');
+          if (state.has_selections && state.selections_url) {
+            await this.loadSelectionsFromUrl(state.selections_url + '?t=' + Date.now(), { skipLocalRestore: true });
+          } else if (state.has_transcript && state.transcript_url) {
+            await this.loadTranscriptFromUrl(state.transcript_url + '?t=' + Date.now(), { skipLocalRestore: true });
+          }
+        } catch (_) {}
+      },
+      hasAnyMarks() {
+        return this.segments.some(seg => {
+          if ((seg.tags || []).length > 0) return true;
+          return (seg.items || []).some(item => item.cut);
+        });
+      },
       clearSuggestions() {
         this.segments = this.segments.map(s => ({ ...s, tags: [], sourceIsAI: false }));
         this.hasSuggestions = false;
-        this.suggestionStats = { cut: 0, hi: 0 };
+        this.suggestionStats = { cut: 0, hi: 0, question: 0, answer: 0, emotion: 0 };
+        this.selectedRowKey = this.rowKeyForSegmentId(this.selectedId) || this.rowKeyForSegmentId(this.activeId) || null;
+        this.queueRowSelectionSync();
         this.persist();
       },
 
       // ============ TAGGING ============
       toggle(seg, tag) {
-        const i = seg.tags.indexOf(tag);
-        if (i >= 0) seg.tags.splice(i, 1);
-        else seg.tags.push(tag);
-        // Once user toggles manually, the segment is no longer "just AI" — promote to confirmed
-        seg.sourceIsAI = false;
+        const targets = this.resolveMutableSegments(seg);
+        if (!targets.length) return;
+        const enabled = !targets.every(target => target.tags.includes(tag));
+        for (const target of targets) {
+          if (tag === 'cut' && Array.isArray(target.items) && target.items.length) {
+            if (enabled) {
+              target.items = target.items.map(item => item.type === 'word' || item.type === 'pause'
+                ? { ...item, cut: true, cut_reason: 'segment', source: 'manual' }
+                : item);
+            } else {
+              target.items = target.items.map(item => ({ ...item, cut: false, cut_reason: '', source: item.source || 'manual' }));
+            }
+          }
+          const i = target.tags.indexOf(tag);
+          if (enabled) {
+            if (i < 0) target.tags.push(tag);
+          } else if (i >= 0) {
+            target.tags.splice(i, 1);
+          }
+          target.sourceIsAI = false;
+        }
+        this.selectedId = targets[0]?.id ?? null;
+        this.segments = [...this.segments];
+        this.selectedRowKey = this.rowKeyForSegmentId(this.selectedId) || this.segmentRowKey(seg);
+        this.queueRowSelectionSync();
         this.persist();
       },
-      clearTags(seg) { seg.tags.splice(0, seg.tags.length); seg.sourceIsAI = false; this.persist(); },
+      toggleItem(seg, item) {
+        const targetSegId = item._segment_id ?? this.segmentChildIds(seg)[0];
+        const targetSeg = this.mutableSegmentById(targetSegId);
+        const targetItem = targetSeg?.items?.find(it => String(it.id) === String(item.id));
+        if (!targetSeg || !targetItem) return;
+        targetItem.cut = !targetItem.cut;
+        targetItem.cut_reason = targetItem.cut ? (targetItem.type === 'pause' ? 'pause' : 'manual') : '';
+        targetItem.source = 'manual';
+        targetSeg.sourceIsAI = false;
+        this.selectedId = targetSeg.id;
+        this.segments = [...this.segments];
+        this.selectedRowKey = this.rowKeyForSegmentId(targetSeg.id) || this.segmentRowKey(seg);
+        this.queueRowSelectionSync();
+        this.persist();
+      },
+      keepItem(seg, item) {
+        const targetSegId = item._segment_id ?? this.segmentChildIds(seg)[0];
+        const targetSeg = this.mutableSegmentById(targetSegId);
+        const targetItem = targetSeg?.items?.find(it => String(it.id) === String(item.id));
+        if (!targetSeg || !targetItem) return;
+        targetItem.cut = false;
+        targetItem.cut_reason = '';
+        targetItem.source = 'manual';
+        targetSeg.sourceIsAI = false;
+        this.selectedId = targetSeg.id;
+        this.segments = [...this.segments];
+        this.selectedRowKey = this.rowKeyForSegmentId(targetSeg.id) || this.segmentRowKey(seg);
+        this.queueRowSelectionSync();
+        this.persist();
+      },
+      clearTags(seg) {
+        const targets = this.resolveMutableSegments(seg);
+        if (!targets.length) return;
+        for (const target of targets) {
+          target.tags.splice(0, target.tags.length);
+          target.sourceIsAI = false;
+        }
+        this.selectedId = targets[0]?.id ?? null;
+        this.segments = [...this.segments];
+        this.selectedRowKey = this.rowKeyForSegmentId(this.selectedId) || this.segmentRowKey(seg);
+        this.queueRowSelectionSync();
+        this.persist();
+      },
 
       // ============ VIDEO ============
+      async setPreviewMode(enabled) {
+        if (!enabled) {
+          this.previewMode = false;
+          this.previewBusy = false;
+          if (this.renderedPreviewActive) {
+            await this.restoreOriginalVideo();
+          }
+          return;
+        }
+        this.previewMode = true;
+        if (!this.serverMode) return;
+        await this.ensureRenderedPreview();
+      },
+      async ensureRenderedPreview() {
+        if (!this.serverMode || !this.segments.length) return;
+        if (!this.previewDirty && this.previewAssetUrl) {
+          await this.useRenderedPreview();
+          return;
+        }
+        this.previewBusy = true;
+        const selections = this.buildSelectionsPayload();
+        const anchorSourceTime = this.currentTime;
+        this._previewAnchorSourceTime = anchorSourceTime;
+        try {
+          const { job_id } = await api('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'preview',
+              selections,
+              fade: 0,
+              remove_breaths: !!this.exportOpts.removeBreaths,
+            }),
+          });
+          this.jobMinimized = false;
+          this.persistJobUiState();
+          await this.attachJob(job_id);
+        } catch (e) {
+          this.previewBusy = false;
+          this.previewMode = false;
+          this.previewTimelineData = [];
+          alert('启动成片预览失败: ' + e.message);
+        }
+      },
+      previewTimeline() {
+        if (Array.isArray(this.previewTimelineData) && this.previewTimelineData.length) {
+          return this.previewTimelineData.map((clip) => ({
+            srcStart: +clip.source_start,
+            srcEnd: +clip.source_end,
+            previewStart: +clip.preview_start,
+            previewEnd: +clip.preview_end,
+          }));
+        }
+        const timeline = [];
+        let cursor = 0;
+        for (const [srcStart, srcEnd] of this.buildPreviewWindows()) {
+          const len = Math.max(0, srcEnd - srcStart);
+          if (len <= 0) continue;
+          timeline.push({
+            srcStart,
+            srcEnd,
+            previewStart: cursor,
+            previewEnd: cursor + len,
+          });
+          cursor += len;
+        }
+        return timeline;
+      },
+      sourceToPreviewTime(sourceTime) {
+        const timeline = this.previewTimeline();
+        if (!timeline.length) return 0;
+        for (const clip of timeline) {
+          if (sourceTime < clip.srcStart) return clip.previewStart;
+          if (sourceTime <= clip.srcEnd) return clip.previewStart + Math.max(0, sourceTime - clip.srcStart);
+        }
+        return timeline[timeline.length - 1].previewEnd;
+      },
+      previewToSourceTime(previewTime) {
+        const timeline = this.previewTimeline();
+        if (!timeline.length) return previewTime;
+        for (const clip of timeline) {
+          if (previewTime < clip.previewStart) return clip.srcStart;
+          if (previewTime <= clip.previewEnd) return clip.srcStart + Math.max(0, previewTime - clip.previewStart);
+        }
+        return timeline[timeline.length - 1].srcEnd;
+      },
+      async swapVideoSource(url, playerTime, { play = false } = {}) {
+        const v = this.$refs.video;
+        if (!v || !url) return;
+        return new Promise((resolve) => {
+          const onLoaded = () => {
+            try { v.currentTime = Math.max(0, playerTime || 0); } catch (_) {}
+            v.playbackRate = this.playbackRate;
+            if (play) v.play().catch(() => {});
+            resolve();
+          };
+          v.pause();
+          v.addEventListener('loadedmetadata', onLoaded, { once: true });
+          v.src = url;
+          v.load();
+        });
+      },
+      async useRenderedPreview(anchorSourceTime = this.currentTime) {
+        if (!this.previewAssetUrl) return;
+        const wasPlaying = this.playing;
+        this.renderedPreviewActive = true;
+        const previewTime = this.sourceToPreviewTime(anchorSourceTime);
+        await this.swapVideoSource(this.previewAssetUrl, previewTime, { play: wasPlaying });
+      },
+      async restoreOriginalVideo() {
+        if (!this.originalVideoUrl) return;
+        const wasPlaying = this.playing;
+        const sourceTime = this.currentTime;
+        this.renderedPreviewActive = false;
+        await this.swapVideoSource(this.originalVideoUrl, sourceTime, { play: wasPlaying });
+        this.displayTime = sourceTime;
+      },
       seekTo(t) {
         if (!this.$refs.video.src) return;
-        try { this.$refs.video.currentTime = Math.max(0, t); } catch (_) {}
+        try {
+          const target = this.previewMode && this.renderedPreviewActive
+            ? this.sourceToPreviewTime(Math.max(0, t))
+            : Math.max(0, t);
+          this.$refs.video.currentTime = target;
+        } catch (_) {}
       },
-      seekToSegment(s) { this.seekTo(s.start); this.activeId = s.id; this.scrollIntoView(s.id); },
+      segmentPreviewAnchorTime(seg) {
+        const timeline = this.previewTimeline();
+        if (timeline.length) {
+          const overlapping = timeline.find((clip) => clip.srcEnd > +seg.start && clip.srcStart < +seg.end);
+          if (overlapping) {
+            return Math.max(+seg.start, overlapping.srcStart);
+          }
+          const next = timeline.find((clip) => clip.srcStart >= +seg.end);
+          if (next) return next.srcStart;
+        }
+        if (Array.isArray(seg.items) && seg.items.length) {
+          const firstKept = seg.items.find((item) => !item.cut && (+item.end > +item.start));
+          if (firstKept) return +firstKept.start;
+        }
+        return +seg.start;
+      },
+      seekToSegment(s) {
+        const anchor = this.previewMode ? this.segmentPreviewAnchorTime(s) : +s.start;
+        this.seekTo(anchor);
+        const firstId = this.segmentChildIds(s)[0] ?? s.id;
+        this.activeId = firstId;
+        this.selectedId = firstId;
+        this.selectedRowKey = this.segmentRowKey(s);
+        this.queueRowSelectionSync();
+        this.scrollIntoView(this.segmentRowKey(s));
+      },
       seekByBar(e) {
         const r = e.currentTarget.getBoundingClientRect();
         const ratio = (e.clientX - r.left) / r.width;
@@ -1157,31 +2372,54 @@
       onTimeUpdate() {
         const v = this.$refs.video;
         const t = v.currentTime;
-        this.currentTime = t;
+        let sourceTime = t;
+        if (this.previewMode && this.renderedPreviewActive) {
+          this.displayTime = t;
+          sourceTime = this.previewToSourceTime(t);
+          this.currentTime = sourceTime;
+        } else {
+          this.currentTime = t;
+          this.displayTime = t;
+        }
         this.playing = !v.paused;
 
-        // Preview mode: if inside a 'cut' segment, jump to next non-cut
-        if (this.previewMode) {
-          const here = this.segments.find(s => t >= s.start && t < s.end);
-          if (here && here.tags.includes('cut')) {
-            // find next non-cut segment
-            const next = this.segments.find(s => s.start >= here.end && !s.tags.includes('cut'));
-            if (next) {
-              this.seekTo(next.start);
-              return;
-            } else {
-              v.pause();
+        // File mode still falls back to client-side jump preview.
+        if (this.previewMode && !this.renderedPreviewActive && !this.serverMode) {
+          const windows = this.buildPreviewWindows();
+          if (!windows.length) {
+            v.pause();
+            return;
+          }
+          const currentIndex = windows.findIndex(([start, end]) => t >= start && t < end);
+          if (currentIndex >= 0) {
+            const [, end] = windows[currentIndex];
+            if (t >= end - 0.04) {
+              const next = windows[currentIndex + 1];
+              if (next) {
+                this.seekTo(next[0] + 0.01);
+              } else {
+                v.pause();
+              }
               return;
             }
+          } else {
+            const next = windows.find(([start]) => start > t);
+            if (next) {
+              this.seekTo(next[0] + 0.01);
+            } else {
+              v.pause();
+            }
+            return;
           }
         }
 
         // Update active segment
         for (const s of this.segments) {
-          if (t >= s.start && t < s.end) {
+          if (sourceTime >= s.start && sourceTime < s.end) {
             if (this.activeId !== s.id) {
               this.activeId = s.id;
-              this.scrollIntoView(s.id);
+              this.queueRowSelectionSync();
+              this.scrollIntoView(this.rowKeyForSegmentId(s.id) || s.id);
             }
             return;
           }
@@ -1189,14 +2427,22 @@
       },
       onVideoLoaded() {
         const d = this.$refs.video.duration;
-        if (d && (!this.duration || Math.abs(this.duration - d) > 2)) this.duration = d;
+        if (!this.renderedPreviewActive && d && (!this.duration || Math.abs(this.duration - d) > 2)) this.duration = d;
       },
       togglePlay() { const v = this.$refs.video; if (!v.src) return; if (v.paused) v.play(); else v.pause(); },
-      jumpBy(d) { this.seekTo(this.currentTime + d); },
+      jumpBy(d) {
+        if (this.previewMode && this.renderedPreviewActive) {
+          try { this.$refs.video.currentTime = Math.max(0, this.$refs.video.currentTime + d); } catch (_) {}
+          return;
+        }
+        this.seekTo(this.currentTime + d);
+      },
 
       scrollIntoView(id) {
         requestAnimationFrame(() => {
-          const el = document.querySelector(`.seg[data-id="${id}"]`);
+          const rowId = String(id ?? '');
+          if (!rowId) return;
+          const el = Array.from(document.querySelectorAll('[data-id]')).find((node) => node.dataset.id === rowId);
           if (!el) return;
           const parent = el.closest('#segList');
           if (!parent) return;
@@ -1207,6 +2453,23 @@
           }
         });
       },
+      queueRowSelectionSync() {
+        const runner = () => this.syncSelectedRowDom();
+        if (typeof this.$nextTick === 'function') {
+          this.$nextTick(runner);
+          return;
+        }
+        requestAnimationFrame(runner);
+      },
+      syncSelectedRowDom() {
+        const selectedKey = String(this.selectedRowKey || '');
+        const fallbackKey = selectedKey || String(this.rowKeyForSegmentId(this.selectedId) || '');
+        document.querySelectorAll('.seg[data-id]').forEach((node) => {
+          const on = !!fallbackKey && node.dataset.id === fallbackKey;
+          node.classList.toggle('selected-row', on);
+          node.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+      },
 
       // ============ KEYBOARD ============
       handleKey(e) {
@@ -1215,24 +2478,28 @@
         const k = e.key.toLowerCase();
         if (k === 'j') { this.jumpBy(-5); return; }
         if (k === 'l') { this.jumpBy(5); return; }
-        if (k === 'p') { this.previewMode = !this.previewMode; return; }
+        if (k === 'p') { this.setPreviewMode(!this.previewMode); return; }
         if (e.key === 'ArrowDown') { this.stepSeg(1); e.preventDefault(); return; }
         if (e.key === 'ArrowUp')   { this.stepSeg(-1); e.preventDefault(); return; }
+        const activeRow = this.displayRows.find(row => row.type === 'segment' && row.key === this.rowKeyForSegmentId(this.activeId));
         if (e.key === '0') {
-          const s = this.segments.find(s => s.id === this.activeId);
+          const s = activeRow?.segment || this.segments.find(s => s.id === this.activeId);
           if (s) this.seekTo(s.start);
           return;
         }
-        const seg = this.segments.find(s => s.id === this.activeId);
+        const seg = activeRow?.segment || this.segments.find(s => s.id === this.activeId);
         if (!seg) return;
         if (k === 'x') this.toggle(seg, 'cut');
         else if (k === 'h') this.toggle(seg, 'highlight');
+        else if (k === 'q') this.toggle(seg, 'question');
+        else if (k === 'a') this.toggle(seg, 'answer');
+        else if (k === 'e') this.toggle(seg, 'emotion');
         else if (k === 'z') this.clearTags(seg);
       },
       stepSeg(dir) {
-        const visible = this.filteredSegments;
+        const visible = this.displayRows.filter(row => row.type === 'segment').map(row => row.segment);
         if (!visible.length) return;
-        let idx = visible.findIndex(s => s.id === this.activeId);
+        let idx = visible.findIndex(s => this.segmentChildIds(s).some(id => String(id) === String(this.activeId)));
         if (idx < 0) idx = 0;
         else idx = Math.max(0, Math.min(visible.length - 1, idx + dir));
         this.seekToSegment(visible[idx]);
@@ -1242,28 +2509,222 @@
       get filteredSegments() {
         const q = this.search.trim();
         return this.segments.filter(s => {
-          if (q && !s.text.includes(q) && !this.spkName(s.speaker).includes(q)) return false;
+          const hay = (s.text || '') + ' ' + this.segmentShownText(s);
+          if (q && !hay.includes(q) && !this.spkName(s.speaker).includes(q)) return false;
           if (this.filter === 'all') return true;
           if (this.filter === 'unmarked') return s.tags.length === 0;
           if (this.filter === 'cut') return s.tags.includes('cut');
           if (this.filter === 'highlight') return s.tags.includes('highlight');
+          if (this.filter === 'question') return s.tags.includes('question');
+          if (this.filter === 'answer') return s.tags.includes('answer');
+          if (this.filter === 'emotion') return s.tags.includes('emotion');
           return true;
         });
       },
+      shouldCollapseDeletedGroups() {
+        return this.filter === 'all' && !this.search.trim();
+      },
+      tagSignature(tags) {
+        return [...new Set((tags || []).map(tag => String(tag)))].sort().join('|');
+      },
+      segmentChildSegments(seg) {
+        if (!seg) return [];
+        return Array.isArray(seg.childSegments) && seg.childSegments.length ? seg.childSegments : [seg];
+      },
+      segmentSourceSegments(seg) {
+        return this.segmentChildSegments(seg);
+      },
+      segmentChildIds(seg) {
+        return this.segmentChildSegments(seg).map(child => child.id);
+      },
+      segmentRowKey(seg) {
+        if (!seg) return '';
+        return seg.rowKey || `seg:${seg.id}`;
+      },
+      mutableSegmentById(id) {
+        return this.segments.find(seg => String(seg.id) === String(id)) || null;
+      },
+      resolveMutableSegments(seg) {
+        return this.segmentChildIds(seg)
+          .map(id => this.mutableSegmentById(id))
+          .filter(Boolean);
+      },
+      rowKeyForSegmentId(id) {
+        const needle = String(id);
+        for (const row of this.displayRows) {
+          if (row.type === 'segment' && this.segmentChildIds(row.segment).some(childId => String(childId) === needle)) {
+            return row.key;
+          }
+          if (row.type === 'cut_group' && Array.isArray(row.segmentIds) && row.segmentIds.some(childId => String(childId) === needle)) {
+            return row.key;
+          }
+        }
+        return '';
+      },
+      isRowActive(seg) {
+        const rowKey = this.segmentRowKey(seg);
+        const ids = this.segmentChildIds(seg).map(id => String(id));
+        return ids.includes(String(this.activeId)) || ids.includes(String(this.selectedId)) || (!!this.selectedRowKey && rowKey === this.selectedRowKey);
+      },
+      joinSegmentTexts(segments) {
+        const parts = (segments || [])
+          .map(seg => this.segmentShownText(seg, { includeCut: true, includePause: false }) || seg.text || '')
+          .filter(Boolean);
+        if (!parts.length) return '—';
+        return parts.reduce((acc, part) => {
+          if (!acc) return part;
+          const needsSpace = /[A-Za-z0-9]$/.test(acc) && /^[A-Za-z0-9]/.test(part);
+          return acc + (needsSpace ? ' ' : '') + part;
+        }, '');
+      },
+      flattenDisplayItems(segments) {
+        const items = [];
+        for (const seg of segments || []) {
+          for (const item of seg.items || []) {
+            items.push({ ...item, _segment_id: seg.id });
+          }
+        }
+        return items;
+      },
+      canMergeDisplaySegments(prevSeg, nextSeg) {
+        if (!prevSeg || !nextSeg) return false;
+        if ((prevSeg.speaker || '') !== (nextSeg.speaker || '')) return false;
+        if ((prevSeg.tags || []).includes('cut') || (nextSeg.tags || []).includes('cut')) return false;
+        if (this.tagSignature(prevSeg.tags) !== this.tagSignature(nextSeg.tags)) return false;
+        const gap = (+nextSeg.start || 0) - (+prevSeg.end || 0);
+        return gap <= DISPLAY_ROW_MERGE_GAP;
+      },
+      buildMergedDisplaySegment(segments) {
+        if (!segments.length) return null;
+        if (segments.length === 1) return segments[0];
+        const first = segments[0];
+        const last = segments[segments.length - 1];
+        return {
+          id: `merge:${first.id}-${last.id}`,
+          rowKey: `merge:${first.id}-${last.id}`,
+          start: +first.start,
+          end: +last.end,
+          speaker: first.speaker || 'UNKNOWN',
+          text: this.joinSegmentTexts(segments),
+          tags: [...(first.tags || [])],
+          items: this.flattenDisplayItems(segments),
+          sourceIsAI: segments.some(seg => seg.sourceIsAI),
+          childSegments: [...segments],
+          childIds: segments.map(seg => seg.id),
+          mergeCount: segments.length,
+        };
+      },
+      mergeDisplaySegments(segments) {
+        const merged = [];
+        let run = [];
+        const flush = () => {
+          if (!run.length) return;
+          const rowSegment = this.buildMergedDisplaySegment(run);
+          if (rowSegment) merged.push(rowSegment);
+          run = [];
+        };
+        for (const segment of segments) {
+          const prev = run[run.length - 1];
+          if (!prev) {
+            run.push(segment);
+            continue;
+          }
+          if (this.canMergeDisplaySegments(prev, segment)) {
+            run.push(segment);
+            continue;
+          }
+          flush();
+          run.push(segment);
+        }
+        flush();
+        return merged;
+      },
+      get displayRows() {
+        const visible = this.mergeDisplaySegments(this.filteredSegments);
+        if (!visible.length) return [];
+        if (!this.shouldCollapseDeletedGroups()) {
+          return visible.map((segment) => ({
+            type: 'segment',
+            key: this.segmentRowKey(segment),
+            segment,
+          }));
+        }
+
+        const rows = [];
+        let group = null;
+        const flushGroup = () => {
+          if (!group) return;
+          rows.push(group.row);
+          if (group.expanded) rows.push(...group.children);
+          group = null;
+        };
+
+        for (const segment of visible) {
+          const isDeleted = segment.tags.includes('cut');
+          if (!isDeleted) {
+            flushGroup();
+            rows.push({
+              type: 'segment',
+              key: this.segmentRowKey(segment),
+              segment,
+            });
+            continue;
+          }
+
+          const groupKey = group?.row?.key || `cut:${segment.start.toFixed(3)}-${segment.end.toFixed(3)}:${segment.id}`;
+          if (!group || group.row.key !== groupKey) {
+            flushGroup();
+            const row = {
+              type: 'cut_group',
+              key: groupKey,
+              start: segment.start,
+              end: segment.end,
+              count: 1,
+              duration: Math.max(0, segment.end - segment.start),
+              segmentIds: [...this.segmentChildIds(segment)],
+            };
+            group = {
+              row,
+              expanded: !!this.expandedDeletedGroups[groupKey],
+              children: [],
+            };
+          } else {
+            group.row.count += 1;
+            group.row.end = segment.end;
+            group.row.duration += Math.max(0, segment.end - segment.start);
+            group.row.segmentIds.push(...this.segmentChildIds(segment));
+          }
+
+          group.children.push({
+            type: 'segment',
+            key: this.segmentRowKey(segment),
+            segment,
+            groupKey,
+          });
+        }
+
+        flushGroup();
+        return rows;
+      },
       get activeSeg() { return this.segments.find(s => s.id === this.activeId) || null; },
       get stats() {
-        let total = 0, kept = 0, cutT = 0, hi = 0;
+        let total = 0, hi = 0, question = 0, answer = 0, emotion = 0;
         for (const s of this.segments) {
-          const d = s.end - s.start;
-          total += d;
-          if (s.tags.includes('cut')) cutT += d; else kept += d;
           if (s.tags.includes('highlight')) hi++;
+          if (s.tags.includes('question')) question++;
+          if (s.tags.includes('answer')) answer++;
+          if (s.tags.includes('emotion')) emotion++;
         }
-        return { total, kept, cutTime: cutT, hi };
+        total = this.duration || Math.max(0, ...this.segments.map((s) => +s.end || 0));
+        const windows = this.buildPreviewWindows();
+        const kept = Math.min(total, windows.reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0));
+        const cutT = Math.max(0, total - kept);
+        return { total, kept, cutTime: cutT, hi, question, answer, emotion };
       },
       get canExport() {
         if (!this.segments.length) return false;
-        if (this.serverMode && this.job) return false;
+        if (this.serverMode && !this.supportsWordEditing) return false;
+        if (this.serverMode && this.job && (this.job.status === 'pending' || this.job.status === 'running')) return false;
         return true;
       },
 
@@ -1294,18 +2755,157 @@
         const m = Math.floor(sec/60), s = sec%60;
         return `${m}m${s.toString().padStart(2,'0')}s`;
       },
+      normalizeSuggestionStats(meta = {}) {
+        return {
+          cut: meta.suggested_cuts || 0,
+          hi: meta.suggested_highlights || 0,
+          question: meta.suggested_questions || 0,
+          answer: meta.suggested_answers || 0,
+          emotion: meta.suggested_emotions || 0,
+        };
+      },
+      tagStatsFromSegments() {
+        const stats = { cut: 0, hi: 0, question: 0, answer: 0, emotion: 0 };
+        for (const seg of this.segments) {
+          if (seg.tags.includes('cut')) stats.cut++;
+          if (seg.tags.includes('highlight')) stats.hi++;
+          if (seg.tags.includes('question')) stats.question++;
+          if (seg.tags.includes('answer')) stats.answer++;
+          if (seg.tags.includes('emotion')) stats.emotion++;
+        }
+        return stats;
+      },
+      segmentShownText(seg, { includeCut = false, includePause = false } = {}) {
+        if (!seg.items || !seg.items.length) return seg.text || '—';
+        const parts = [];
+        for (const item of seg.items) {
+          if (item.type === 'pause') {
+            if (includePause && (includeCut || !item.cut)) parts.push(item.text);
+            continue;
+          }
+          if (includeCut || !item.cut) parts.push(item.text);
+        }
+        return parts.filter(Boolean).join('');
+      },
+      segmentCutText(seg) {
+        return this.segmentShownText(seg, { includeCut: true, includePause: false }) || seg.text || '—';
+      },
+      isSentenceEnder(text) {
+        return SENTENCE_ENDERS.has((text || '').trim());
+      },
+      buildPreviewWindows() {
+        const raw = [];
+        for (const seg of this.segments) {
+          if (seg.tags.includes('cut')) continue;
+          if (!Array.isArray(seg.items) || !seg.items.length) {
+            raw.push([+seg.start, +seg.end]);
+            continue;
+          }
+          for (const item of seg.items) {
+            if (item.cut) continue;
+            let start = +item.start;
+            let end = +item.end;
+            if (!(end > start)) continue;
+            if (item.type === 'word') {
+              start = Math.max(+seg.start, start - PREVIEW_WORD_LEFT_PAD);
+              end = Math.min(+seg.end, end + (this.isSentenceEnder(item.text) ? PREVIEW_WORD_RIGHT_PAD_ENDER : PREVIEW_WORD_RIGHT_PAD));
+            }
+            if (raw.length && start - raw[raw.length - 1][1] <= PREVIEW_KEEP_GAP) {
+              raw[raw.length - 1][1] = Math.max(raw[raw.length - 1][1], end);
+            } else {
+              raw.push([start, end]);
+            }
+          }
+        }
+        const merged = [];
+        for (const [start, end] of raw) {
+          if (!(end > start)) continue;
+          if (merged.length && start - merged[merged.length - 1][1] <= PREVIEW_MERGE_GAP) {
+            merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], end);
+          } else {
+            merged.push([start, end]);
+          }
+        }
+        return merged;
+      },
+      segmentItemClass(item) {
+        if (item.type === 'pause') return item.cut ? 'pause-chip cut' : 'pause-chip';
+        return item.cut ? 'word-chip cut' : 'word-chip';
+      },
+      segmentItemTitle(item) {
+        if (item.type === 'pause') return item.cut ? '点击恢复停顿' : '点击删除停顿';
+        return item.cut ? '点击恢复删除字词' : '点击删除字词';
+      },
+      segmentItemLabel(item) {
+        if (item.type === 'pause') return item.text || '停顿';
+        return item.text || '—';
+      },
+      toggleDeletedGroup(row) {
+        if (!row?.key) return;
+        const next = !this.expandedDeletedGroups[row.key];
+        this.expandedDeletedGroups = { ...this.expandedDeletedGroups, [row.key]: next };
+      },
+      deletedGroupSummary(row) {
+        if (!row) return '已删除段落';
+        const count = Number(row.count || 0);
+        const duration = Number(row.duration || 0);
+        if (count <= 1) return `已删除 1 段落，约 ${this.fmtElapsed(duration)}`;
+        return `中间删除了 ${count} 段落，约 ${this.fmtElapsed(duration)}`;
+      },
+      segmentMetaTags(seg) {
+        const tags = [];
+        if (seg.tags.includes('question')) tags.push({ key: 'question', icon: '?', label: '问题', style: 'color: var(--question); border-color: color-mix(in oklab, var(--question) 45%, transparent); background: color-mix(in oklab, var(--question) 14%, transparent);' });
+        if (seg.tags.includes('answer')) tags.push({ key: 'answer', icon: '答', label: '回答', style: 'color: var(--answer); border-color: color-mix(in oklab, var(--answer) 45%, transparent); background: color-mix(in oklab, var(--answer) 14%, transparent);' });
+        if (seg.tags.includes('emotion')) tags.push({ key: 'emotion', icon: '!', label: '情绪点', style: 'color: var(--emotion); border-color: color-mix(in oklab, var(--emotion) 45%, transparent); background: color-mix(in oklab, var(--emotion) 14%, transparent);' });
+        return tags;
+      },
 
       // ============ PERSISTENCE ============
       storageKey() { return 'podcast-cutter:' + (this.videoPath || this.videoName || 'unknown'); },
       persist() {
         try {
+          this.previewDirty = true;
+          this.previewTimelineData = [];
           const payload = {
+            schema_version: 2,
+            video_path: this.videoPath || this.videoName || '',
+            analysis: this.analysis || {},
             speaker_names: this.speakerNames,
-            segments: this.segments.map(s => ({ id: s.id, tags: s.tags })),
+            ai_auto_mode: this.aiAutoMode,
+            segments: this.segments.map(s => ({
+              id: s.id,
+              start: s.start,
+              end: s.end,
+              speaker: s.speaker,
+              text: s.text,
+              tags: s.tags,
+              items: (s.items || []).map(item => ({
+                id: item.id,
+                type: item.type,
+                text: item.text,
+                start: item.start,
+                end: item.end,
+                cut: !!item.cut,
+                cut_reason: item.cut_reason || '',
+                source: item.source || '',
+                speaker: item.speaker || s.speaker,
+              })),
+            })),
             has_suggestions: this.hasSuggestions,
             suggestion_stats: this.suggestionStats,
+            export_opts: this.exportOpts,
           };
           localStorage.setItem(this.storageKey(), JSON.stringify(payload));
+          if (this.serverMode) {
+            clearTimeout(this._persistServerTimer);
+            this._persistServerTimer = setTimeout(() => {
+              api('/api/save-selections', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              }).catch(() => {});
+            }, 250);
+          }
         } catch (_) {}
       },
       tryRestore() {
@@ -1314,22 +2914,75 @@
           if (!raw) return;
           const d = JSON.parse(raw);
           if (d.speaker_names) this.speakerNames = d.speaker_names;
+          if (typeof d.ai_auto_mode === 'boolean') this.aiAutoMode = d.ai_auto_mode;
+          if (d.analysis) this.analysis = d.analysis;
           if (Array.isArray(d.segments)) {
-            const byId = new Map(d.segments.map(s => [s.id, s.tags || []]));
-            this.segments = this.segments.map(s => ({ ...s, tags: [...(byId.get(s.id) || [])] }));
+            const byId = new Map(d.segments.map(s => [s.id, s]));
+            this.segments = this.segments.map(s => {
+              const saved = byId.get(s.id);
+              if (!saved || !this.segmentRestoreCompatible(s, saved)) return s;
+              return {
+                ...s,
+                tags: [...(saved.tags || [])],
+                items: Array.isArray(saved.items) && saved.items.length && this.savedItemsLookSane(s, saved.items)
+                  ? saved.items.map(item => ({ ...item }))
+                  : s.items,
+              };
+            });
           }
           if (d.has_suggestions) {
             this.hasSuggestions = true;
-            this.suggestionStats = d.suggestion_stats || { cut: 0, hi: 0 };
+            this.suggestionStats = { ...this.normalizeSuggestionStats(), ...(d.suggestion_stats || {}) };
+          }
+          if (d.export_opts && typeof d.export_opts === 'object') {
+            this.exportOpts = { ...this.exportOpts, ...d.export_opts };
           }
         } catch (_) {}
+      },
+      segmentRestoreCompatible(currentSeg, savedSeg) {
+        const sameSpeaker = (savedSeg.speaker || '') === (currentSeg.speaker || '');
+        const startDiff = Math.abs((+savedSeg.start || 0) - (+currentSeg.start || 0));
+        const endDiff = Math.abs((+savedSeg.end || 0) - (+currentSeg.end || 0));
+        const currentText = (currentSeg.text || '').replace(/\s+/g, '');
+        const savedText = (savedSeg.text || '').replace(/\s+/g, '');
+        const textHeadCurrent = currentText.slice(0, 12);
+        const textHeadSaved = savedText.slice(0, 12);
+        return sameSpeaker && startDiff <= 0.35 && endDiff <= 0.5 && textHeadCurrent === textHeadSaved;
+      },
+      savedItemsLookSane(seg, items) {
+        if (!Array.isArray(items) || !items.length) return false;
+        const segStart = +seg.start || 0;
+        const segEnd = +seg.end || segStart;
+        const relevant = items.filter((item) => (item.type || 'word') === 'word');
+        const source = relevant.length ? relevant : items;
+        let overlap = 0;
+        let farOut = 0;
+        for (const item of source) {
+          const start = +item.start || 0;
+          const end = Math.max(start, +item.end || start);
+          if (end >= segStart - 0.2 && start <= segEnd + 0.2) overlap += 1;
+          if (start > segEnd + 2 || end < segStart - 2) farOut += 1;
+        }
+        return overlap / Math.max(1, source.length) >= 0.55 && farOut / Math.max(1, source.length) <= 0.25;
       },
 
       // ============ EXPORT ============
       async onExport() {
+        if (this.serverMode && !this.supportsWordEditing) {
+          alert('当前文件没有词级时间戳，请先重新转录后再导出。');
+          return;
+        }
         if (this.serverMode) {
-          await this.exportVideo();
+          if (this.exportTarget === 'jianying') {
+            await this.exportJianying();
+          } else {
+            await this.exportVideo();
+          }
         } else {
+          if (this.exportTarget === 'jianying') {
+            alert('剪映工程导出需要服务器模式');
+            return;
+          }
           this.exportSelectionsJson();
         }
       },
@@ -1352,15 +3005,19 @@
           const { job_id } = await api('/api/jobs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'cut', selections, fade: 0.15, format: this.exportFormat }),
+            body: JSON.stringify({
+              type: 'cut',
+              selections,
+              fade: 0.15,
+              format: this.exportFormat,
+              remove_breaths: !!this.exportOpts.removeBreaths,
+            }),
           });
-          this.pollJob(job_id, (j) => {
+          this.jobMinimized = false;
+          this.persistJobUiState();
+          await this.attachJob(job_id, (j) => {
             if (j.status === 'done' && j.result?.download_url) {
-              // Trigger browser download
-              const a = document.createElement('a');
-              a.href = j.result.download_url;
-              a.download = ''; // server sends Content-Disposition
-              document.body.appendChild(a); a.click(); a.remove();
+              this.downloadJobResult(j);
             }
           });
         } catch (e) {
@@ -1368,34 +3025,80 @@
         }
       },
 
+      async exportJianying() {
+        const selections = this.buildSelectionsPayload();
+        const draftName = this.jianyingDraftName || this.suggestedDraftName();
+        try {
+          const { job_id } = await api('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'jianying',
+              selections,
+              draft_name: draftName,
+              remove_breaths: !!this.exportOpts.removeBreaths,
+            }),
+          });
+          this.jobMinimized = false;
+          this.persistJobUiState();
+          await this.attachJob(job_id, (j) => {
+            if (j.status === 'done' && j.result?.download_url) {
+              this.downloadJobResult(j);
+            }
+          });
+        } catch (e) {
+          alert('导出失败: ' + e.message);
+        }
+      },
+
+      suggestedDraftName() {
+        const base = (this.videoName || 'podcast').replace(/\.[^.]+$/, '');
+        return `${base} - PodCut剪映草稿`;
+      },
+
       buildSelectionsPayload() {
         return {
+          schema_version: 2,
           video_path: this.videoPath || this.videoName || '',
+          duration: this.duration || 0,
+          num_speakers: this.speakers.length,
+          speakers: this.speakers,
           created_at: new Date().toISOString(),
           speaker_names: this.speakerNames,
+          analysis: this.analysis || {},
+          ai_auto_mode: this.aiAutoMode,
           segments: this.segments.map(s => ({
             id: s.id, start: s.start, end: s.end,
             speaker: s.speaker, text: s.text, tags: s.tags,
+            items: (s.items || []).map(item => ({
+              id: item.id,
+              type: item.type,
+              text: item.text,
+              start: item.start,
+              end: item.end,
+              cut: !!item.cut,
+              cut_reason: item.cut_reason || '',
+              source: item.source || '',
+              speaker: item.speaker || s.speaker,
+            })),
           })),
         };
       },
 
       // ============ JOB POLLING ============
-      pollJob(jobId, onDone) {
+      pollJob(jobId) {
         const loop = async () => {
           try {
             const j = await api(`/api/jobs/${jobId}`);
-            this.job = j;
+            await this.handleJobSnapshot(j);
             if (j.status === 'done' || j.status === 'error') {
-              if (onDone) await onDone(j);
               this._pollTimer = null;
-              // keep modal open for a moment so user sees "done" state
               return;
             }
           } catch (e) {
             // network hiccup — keep trying
           }
-          this._pollTimer = setTimeout(loop, 1000);
+          this._pollTimer = setTimeout(loop, 700);
         };
         loop();
       },
