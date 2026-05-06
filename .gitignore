@@ -49,3 +49,6 @@ modelscope/
 
 # Docker build artifacts
 .docker/
+
+# Local tooling bootstrap caches/binaries
+.tools/

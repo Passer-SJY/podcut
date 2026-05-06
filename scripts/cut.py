@@ -26,38 +26,7 @@ import tempfile
 import time
 from pathlib import Path
 
-
-KEEP_TAG = "keep"
-CUT_TAG = "cut"
-
-
-def load_selections(path: Path) -> dict:
-    data = json.loads(path.read_text())
-    if "segments" not in data:
-        raise ValueError(f"{path} missing 'segments' key")
-    return data
-
-
-def is_kept(seg: dict) -> bool:
-    """A segment is kept unless it is explicitly tagged 'cut'."""
-    tags = seg.get("tags") or []
-    if CUT_TAG in tags:
-        return False
-    return True
-
-
-def merge_adjacent(segments: list[dict], gap_tolerance: float = 0.05) -> list[tuple[float, float]]:
-    """Collapse back-to-back kept segments into single spans — fewer cuts, cleaner output."""
-    spans: list[tuple[float, float]] = []
-    for seg in sorted(segments, key=lambda s: s["start"]):
-        s, e = float(seg["start"]), float(seg["end"])
-        if e <= s:
-            continue
-        if spans and s - spans[-1][1] <= gap_tolerance:
-            spans[-1] = (spans[-1][0], max(spans[-1][1], e))
-        else:
-            spans.append((s, e))
-    return spans
+from timeline_utils import build_export_spans, is_kept, load_selections, merge_adjacent
 
 
 def cut_segment(video: Path, start: float, end: float, out: Path, fade: float) -> None:
@@ -110,6 +79,20 @@ def concat_segments(parts: list[Path], out: Path) -> None:
         list_path.unlink(missing_ok=True)
 
 
+def probe_duration(path: Path) -> float:
+    cmd = [
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    ]
+    try:
+        raw = subprocess.check_output(cmd, text=True).strip()
+        return max(0.0, float(raw or 0.0))
+    except (subprocess.SubprocessError, ValueError, OSError):
+        return 0.0
+
+
 def fmt(sec: float) -> str:
     h, rem = divmod(int(sec), 3600)
     m, s = divmod(rem, 60)
@@ -123,8 +106,14 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--output", type=Path, default=None)
     ap.add_argument("--fade", type=float, default=0.15,
                     help="Crossfade duration in seconds. 0 = hard cuts.")
+    ap.add_argument("--remove-breaths", dest="remove_breaths", action="store_true", default=True,
+                    help="Trim pauses/filler words using word-level timestamps when available.")
+    ap.add_argument("--keep-breaths", dest="remove_breaths", action="store_false",
+                    help="Keep pauses/filler words and export only segment-level cuts.")
     ap.add_argument("--keep-temp", action="store_true",
                     help="Keep the per-segment temp files (useful for debugging).")
+    ap.add_argument("--timeline-manifest", type=Path, default=None,
+                    help="Write source-span to rendered-preview timeline mapping as JSON.")
     args = ap.parse_args(argv)
 
     video = args.video.resolve()
@@ -143,15 +132,25 @@ def run(argv: list[str] | None = None) -> int:
         print("✗ No segments marked as kept.", file=sys.stderr)
         return 1
 
-    spans = merge_adjacent(kept)
+    spans, stats = build_export_spans(video, data, remove_breaths=args.remove_breaths)
+    if not spans:
+        spans = merge_adjacent(kept)
     total_in = sum(float(s["end"]) - float(s["start"]) for s in all_segs)
     total_out = sum(e - s for s, e in spans)
 
     output_path = args.output or video.with_name(video.stem + ".final.mp4")
+    if output_path.is_absolute() and str(output_path).startswith("/Volumes/"):
+        output_path = Path("/private/tmp") / output_path.name
     print(f"▶ Video:          {video}")
     print(f"▶ Selections:     {selections}")
     print(f"▶ Segments in:    {len(all_segs)} ({fmt(total_in)})")
     print(f"▶ Kept spans:     {len(spans)} ({fmt(total_out)}, after merging adjacent)")
+    if stats.get("breathless"):
+        print(f"▶ Breathless:     yes · words={stats.get('selected_words', 0)} · filler dropped={stats.get('dropped_filler_words', 0)}")
+    elif stats.get("remove_breaths"):
+        print("▶ Breathless:     requested but unavailable · fallback to segment-level spans")
+    else:
+        print("▶ Breathless:     off · using segment-level spans")
     print(f"▶ Fade:           {args.fade}s")
     print(f"▶ Output:         {output_path}")
     print()
@@ -159,6 +158,7 @@ def run(argv: list[str] | None = None) -> int:
     t0 = time.time()
     workdir = Path(tempfile.mkdtemp(prefix="podcast_cut_"))
     part_files: list[Path] = []
+    part_timeline: list[dict] = []
     try:
         for i, (s, e) in enumerate(spans):
             part = workdir / f"part_{i:04d}.mp4"
@@ -166,10 +166,38 @@ def run(argv: list[str] | None = None) -> int:
             print(f"{bar} {fmt(s)} → {fmt(e)}  ({e-s:.1f}s)")
             cut_segment(video, s, e, part, args.fade)
             part_files.append(part)
+            actual_duration = probe_duration(part) or max(0.0, e - s)
+            part_timeline.append({
+                "source_start": round(float(s), 3),
+                "source_end": round(float(e), 3),
+                "actual_duration": round(actual_duration, 3),
+            })
 
         print()
         print("⏳ Concatenating…")
         concat_segments(part_files, output_path)
+        if args.timeline_manifest:
+            cursor = 0.0
+            clips = []
+            for part in part_timeline:
+                duration = max(0.0, float(part["actual_duration"]))
+                clips.append({
+                    "source_start": part["source_start"],
+                    "source_end": part["source_end"],
+                    "actual_duration": round(duration, 3),
+                    "preview_start": round(cursor, 3),
+                    "preview_end": round(cursor + duration, 3),
+                })
+                cursor += duration
+            manifest = {
+                "clips": clips,
+                "preview_total": round(cursor, 3),
+                "source_total": round(total_in, 3),
+                "kept_total": round(total_out, 3),
+                "fade": float(args.fade),
+            }
+            args.timeline_manifest.parent.mkdir(parents=True, exist_ok=True)
+            args.timeline_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     finally:
         if args.keep_temp:
             print(f"⚠ temp files kept at {workdir}")

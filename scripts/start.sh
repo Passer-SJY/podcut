@@ -9,10 +9,18 @@ set -euo pipefail
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_PY="$SKILL_DIR/.venv/bin/python"
 
+export MPLCONFIGDIR="${MPLCONFIGDIR:-$SKILL_DIR/.cache/matplotlib}"
+mkdir -p "$MPLCONFIGDIR"
+
 # --- ffmpeg compatibility ----------------------------------------------------
+# Prefer the project-local environment first so no-admin installs keep working.
+if [[ -x "$SKILL_DIR/.venv/bin/ffmpeg" ]]; then
+  export PATH="$SKILL_DIR/.venv/bin:$PATH"
+fi
+
 # torchcodec only works with ffmpeg 4–7. setup.sh installs ffmpeg@7 (keg-only)
 # so it doesn't conflict with whatever ffmpeg the user already has on PATH.
-# Prepend its bin dir here so transcribe.py / cut.py see the compatible version.
+# Prepend its bin dir here too when Homebrew is available.
 if command -v brew >/dev/null 2>&1; then
   FFMPEG7_PREFIX="$(brew --prefix ffmpeg@7 2>/dev/null || true)"
   if [[ -n "$FFMPEG7_PREFIX" && -x "$FFMPEG7_PREFIX/bin/ffmpeg" ]]; then
