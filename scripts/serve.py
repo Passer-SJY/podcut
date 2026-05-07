@@ -52,6 +52,7 @@ EDITOR_HTML = SKILL_DIR / "editor" / "index.html"
 CACHE_DIR = SKILL_DIR / ".cache"
 MPLCONFIGDIR = CACHE_DIR / "matplotlib"
 TRANSCRIBE_PROGRESS_PREFIX = "__PODCUT_PROGRESS__"
+ANALYZE_DEBUG_DIR = Path("/private/tmp/podcut-analyze")
 
 # Where to find python for spawning subprocesses (transcribe.py, cut.py).
 # Native install: lives in <skill>/.venv/bin/python.
@@ -231,23 +232,32 @@ def resolve_llm_profile(provider: dict) -> dict:
         "request_timeout_seconds": 180,
     }
 
-    if model in {"deepseek-v4-flash", "deepseek-chat"}:
+    if model == "deepseek-v4-flash":
         profile.update({
-            "context_tokens": 1_000_000,
-            "max_output_tokens": 384_000,
-            "request_max_tokens": 65_536,
-            "chunk_max_segments": 120,
-            "chunk_max_chars": 120_000,
-            "request_timeout_seconds": 600,
+            "context_tokens": 128_000,
+            "max_output_tokens": 16_384,
+            "request_max_tokens": 8_192,
+            "chunk_max_segments": 36,
+            "chunk_max_chars": 18_000,
+            "request_timeout_seconds": 180,
+        })
+    elif model == "deepseek-chat":
+        profile.update({
+            "context_tokens": 128_000,
+            "max_output_tokens": 16_384,
+            "request_max_tokens": 12_288,
+            "chunk_max_segments": 48,
+            "chunk_max_chars": 24_000,
+            "request_timeout_seconds": 240,
         })
     elif model in {"deepseek-v4-pro", "deepseek-reasoner"}:
         profile.update({
-            "context_tokens": 1_000_000,
-            "max_output_tokens": 384_000,
-            "request_max_tokens": 65_536,
-            "chunk_max_segments": 90,
-            "chunk_max_chars": 90_000,
-            "request_timeout_seconds": 600,
+            "context_tokens": 256_000,
+            "max_output_tokens": 24_576,
+            "request_max_tokens": 12_288,
+            "chunk_max_segments": 40,
+            "chunk_max_chars": 20_000,
+            "request_timeout_seconds": 300,
         })
 
     def _int_override(key: str, fallback_key: str) -> None:
@@ -271,7 +281,32 @@ def resolve_llm_profile(provider: dict) -> dict:
     return profile
 
 
-def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prompt: str, content: str, max_tokens: int = 4096, timeout_seconds: int = 180) -> str:
+def provider_supports_json_mode(provider: dict) -> bool:
+    model = str(provider.get("model") or "").strip().lower()
+    base_url = str(provider.get("base_url") or "").strip().lower()
+    return (
+        model.startswith("deepseek")
+        or "api.deepseek.com" in base_url
+        or "api.openai.com" in base_url
+    )
+
+
+def resolve_chunk_request_max_tokens(profile: dict, chunk_segments: list[dict]) -> int:
+    seg_count = max(1, len(chunk_segments or []))
+    kept_word_count = 0
+    for seg in chunk_segments or []:
+        for item in (seg.get("items") or []):
+            if item.get("type") == "pause" or item.get("cut"):
+                continue
+            kept_word_count += 1
+    estimated = 1024 + seg_count * 96 + min(2048, kept_word_count * 4)
+    estimated = max(2048, min(int(profile.get("request_max_tokens") or 4096), estimated))
+    return min(estimated, int(profile.get("max_output_tokens") or estimated))
+
+
+def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prompt: str, content: str,
+                                max_tokens: int = 4096, timeout_seconds: int = 180,
+                                wait_callback=None, json_mode: bool = False) -> str:
     api_key = str(provider.get("api_key") or "").strip()
     model = str(provider.get("model") or "").strip()
     base_url = str(provider.get("base_url") or "").strip()
@@ -287,6 +322,8 @@ def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prom
             {"role": "user", "content": f"{user_prompt}\n\n以下是可编辑逐字稿：\n{content}"},
         ],
     }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urlrequest.Request(
         _chat_completions_url(base_url),
@@ -297,14 +334,39 @@ def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prom
         },
         method="POST",
     )
-    try:
-        with urlrequest.urlopen(req, timeout=max(30, int(timeout_seconds or 0))) as resp:
-            raw = resp.read().decode("utf-8")
-    except urlerror.HTTPError as exc:
-        body = exc.read().decode("utf-8", "ignore")
-        raise RuntimeError(f"LLM HTTP {exc.code}: {body[:400]}") from exc
-    except urlerror.URLError as exc:
-        raise RuntimeError(f"LLM 请求失败: {exc.reason}") from exc
+
+    result: dict[str, object] = {"raw": None, "error": None}
+
+    def _request_worker() -> None:
+        try:
+            with urlrequest.urlopen(req, timeout=max(30, int(timeout_seconds or 0))) as resp:
+                result["raw"] = resp.read().decode("utf-8")
+        except urlerror.HTTPError as exc:
+            body = exc.read().decode("utf-8", "ignore")
+            result["error"] = RuntimeError(f"LLM HTTP {exc.code}: {body[:400]}")
+        except urlerror.URLError as exc:
+            result["error"] = RuntimeError(f"LLM 请求失败: {exc.reason}")
+        except Exception as exc:  # noqa: BLE001
+            result["error"] = exc
+
+    worker = threading.Thread(target=_request_worker, daemon=True)
+    worker.start()
+    wait_started = time.time()
+    last_wait_notice = -1
+    while worker.is_alive():
+        worker.join(timeout=1.0)
+        if worker.is_alive() and wait_callback:
+            elapsed = int(time.time() - wait_started)
+            if elapsed != last_wait_notice and (elapsed <= 5 or elapsed % 3 == 0):
+                last_wait_notice = elapsed
+                try:
+                    wait_callback(elapsed)
+                except Exception:
+                    pass
+
+    if result["error"] is not None:
+        raise result["error"]  # type: ignore[misc]
+    raw = str(result.get("raw") or "")
 
     payload = json.loads(raw)
     choices = payload.get("choices") or []
@@ -319,6 +381,14 @@ def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prom
                 chunks.append(item.get("text") or "")
         return "\n".join(chunks).strip()
     return str(content or "").strip()
+
+
+def save_analyze_debug_response(job: Job, *, chunk_index: int, attempt: int, raw_content: str, reason: str = "") -> Path:
+    ANALYZE_DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+    path = ANALYZE_DEBUG_DIR / f"{job.id}-chunk{chunk_index:02d}-attempt{attempt}.txt"
+    prefix = f"# reason: {reason}\n\n" if reason else ""
+    path.write_text(prefix + (raw_content or ""))
+    return path
 
 
 def split_segments_for_llm(segments: list[dict], *, max_segments: int = 18, max_chars: int = 8000) -> list[list[dict]]:
@@ -969,7 +1039,9 @@ def run_transcribe(job: Job) -> None:
     params = job.params
     # Output transcript next to the video so subsequent runs can auto-load.
     out_path = video.with_suffix("").with_name(video.stem + ".transcript.json")
-    cmd = [str(VENV_PYTHON), str(SKILL_DIR / "scripts" / "transcribe.py"),
+    asr_backend = str(params.get("asr_backend") or "whisperx").strip()
+    script_name = "transcribe_funasr.py" if asr_backend == "funasr_paraformer" else "transcribe.py"
+    cmd = [str(VENV_PYTHON), str(SKILL_DIR / "scripts" / script_name),
            str(video), "--output", str(out_path)]
     if params.get("num_speakers"):
         cmd += ["--num-speakers", str(params["num_speakers"])]
@@ -983,25 +1055,27 @@ def run_transcribe(job: Job) -> None:
     add_value("--language", "language")
     add_value("--model", "model")
     add_value("--speaker-mode", "speaker_mode")
-    add_value("--batch-size", "batch_size")
-    add_value("--beam-size", "beam_size")
-    add_value("--best-of", "best_of")
-    add_value("--patience", "patience")
-    add_value("--repetition-penalty", "repetition_penalty")
-    add_value("--no-repeat-ngram-size", "no_repeat_ngram_size")
-    add_value("--temperature", "temperature")
-    add_value("--temperature-increment-on-fallback", "temperature_increment_on_fallback")
-    add_value("--compression-ratio-threshold", "compression_ratio_threshold")
-    add_value("--log-prob-threshold", "log_prob_threshold")
-    add_value("--no-speech-threshold", "no_speech_threshold")
-    add_value("--vad-chunk-size", "vad_chunk_size")
-    add_value("--vad-onset", "vad_onset")
-    add_value("--vad-offset", "vad_offset")
-    add_value("--initial-prompt", "initial_prompt")
-    add_value("--hotwords", "hotwords")
 
-    if "condition_on_previous_text" in params:
-        cmd.append("--condition-on-previous-text" if params.get("condition_on_previous_text") else "--no-condition-on-previous-text")
+    if asr_backend == "whisperx":
+        add_value("--batch-size", "batch_size")
+        add_value("--beam-size", "beam_size")
+        add_value("--best-of", "best_of")
+        add_value("--patience", "patience")
+        add_value("--repetition-penalty", "repetition_penalty")
+        add_value("--no-repeat-ngram-size", "no_repeat_ngram_size")
+        add_value("--temperature", "temperature")
+        add_value("--temperature-increment-on-fallback", "temperature_increment_on_fallback")
+        add_value("--compression-ratio-threshold", "compression_ratio_threshold")
+        add_value("--log-prob-threshold", "log_prob_threshold")
+        add_value("--no-speech-threshold", "no_speech_threshold")
+        add_value("--vad-chunk-size", "vad_chunk_size")
+        add_value("--vad-onset", "vad_onset")
+        add_value("--vad-offset", "vad_offset")
+        add_value("--initial-prompt", "initial_prompt")
+        add_value("--hotwords", "hotwords")
+
+        if "condition_on_previous_text" in params:
+            cmd.append("--condition-on-previous-text" if params.get("condition_on_previous_text") else "--no-condition-on-previous-text")
     if "force_simplified" in params:
         cmd.append("--force-simplified" if params.get("force_simplified") else "--no-force-simplified")
 
@@ -1028,6 +1102,7 @@ def run_transcribe(job: Job) -> None:
     # Poor-man's progress: parse the progress phases out of the stdout lines.
     PHASES = [
         ("Loading whisperx", ("prepare", "初始化", 0.05, "加载 WhisperX")),
+        ("Loading FunASR", ("prepare", "初始化", 0.05, "加载 FunASR")),
         ("Extracting audio", ("extract", "提取音频", 0.10, "提取转录所需音频")),
         ("Extracting stereo channels", ("extract", "提取音频", 0.10, "拆分左右声道")),
         ("Transcribing", ("transcribe", "语音转写", 0.20, "开始语音转写")),
@@ -1064,7 +1139,7 @@ def run_transcribe(job: Job) -> None:
                 break
     proc.wait()
     if proc.returncode != 0:
-        job.status = "error"; job.error = f"transcribe.py exited {proc.returncode}"
+        job.status = "error"; job.error = f"{script_name} exited {proc.returncode}"
         return
 
     STATE.transcript_path = out_path
@@ -1349,6 +1424,8 @@ def run_analyze(job: Job) -> None:
         job.status = "error"; job.error = "没有可用的用户提示词模板"
         return
     llm_profile = resolve_llm_profile(prompt_config.get("provider") or {})
+    provider = prompt_config.get("provider") or {}
+    json_mode = provider_supports_json_mode(provider)
 
     llm_text, _ = build_llm_text_view(normalized)
     if not llm_text.strip():
@@ -1388,28 +1465,70 @@ def run_analyze(job: Job) -> None:
             chunk_text, _ = build_llm_text_view(chunk_payload)
             if not chunk_text.strip():
                 continue
+            request_max_tokens = resolve_chunk_request_max_tokens(llm_profile, chunk_segments)
+            chunk_char_count = len(chunk_text)
             job.phase = "llm"
             job.phase_label = "调用大模型"
             job.phase_progress = (idx - 1) / total_chunks
             job.phase_detail = f"第 {idx}/{total_chunks} 批：发送逐字稿和提示词"
             job.progress = 0.18 + 0.52 * ((idx - 1) / total_chunks)
-            raw_content = call_openai_compatible_chat(
-                prompt_config.get("provider") or {},
-                system_prompt=system_prompt,
-                user_prompt=(
-                    f"{user_prompt}\n\n"
-                    f"注意：这只是全部内容的第 {idx}/{total_chunks} 批。"
-                    f"请只处理当前这一批里出现的 [SEG id]，不要省略当前批次的段落。"
-                    f"必须返回合法 JSON。"
-                ),
-                content=chunk_text,
-                max_tokens=int(llm_profile["request_max_tokens"]),
-                timeout_seconds=int(llm_profile["request_timeout_seconds"]),
+            job.log(
+                f"LLM chunk {idx}/{total_chunks} request: "
+                f"segments={len(chunk_segments)}, chars={chunk_char_count}, max_tokens={request_max_tokens}"
             )
-            job.log(f"LLM chunk {idx}/{total_chunks} response received")
-            job.phase_detail = f"第 {idx}/{total_chunks} 批：解析并合并 JSON"
-            job.phase_progress = min(0.98, (idx - 0.35) / total_chunks)
-            patch = extract_json_object(raw_content)
+            patch = None
+            last_parse_error: Exception | None = None
+            for attempt in (1, 2):
+                attempt_note = (
+                    ""
+                    if attempt == 1 else
+                    "\n\n上一次你的返回不是合法 JSON。"
+                    "这一次不要输出任何解释、Markdown、代码块或额外文本。"
+                    "只返回一个完整 JSON object。"
+                    "所有字符串内部的双引号必须正确转义。"
+                    "如果某个 segment 没有修改，就不要返回它。"
+                )
+                raw_content = call_openai_compatible_chat(
+                    provider,
+                    system_prompt=system_prompt,
+                    user_prompt=(
+                        f"{user_prompt}\n\n"
+                        f"注意：这只是全部内容的第 {idx}/{total_chunks} 批。"
+                        f"请只处理当前这一批里出现的 [SEG id]，不要省略当前批次的段落。"
+                        f"必须返回合法 JSON。"
+                        f"{attempt_note}"
+                    ),
+                    content=chunk_text,
+                    max_tokens=request_max_tokens if attempt == 1 else max(2048, min(request_max_tokens, 4096)),
+                    timeout_seconds=int(llm_profile["request_timeout_seconds"]),
+                    wait_callback=lambda elapsed, idx=idx, total_chunks=total_chunks, attempt=attempt: setattr(
+                        job,
+                        "phase_detail",
+                        f"第 {idx}/{total_chunks} 批：等待模型返回（第 {attempt} 次，已等待 {elapsed}s）",
+                    ),
+                    json_mode=json_mode,
+                )
+                job.log(f"LLM chunk {idx}/{total_chunks} response received (attempt {attempt})")
+                job.phase_detail = f"第 {idx}/{total_chunks} 批：解析并合并 JSON"
+                job.phase_progress = min(0.98, (idx - 0.35) / total_chunks)
+                try:
+                    patch = extract_json_object(raw_content)
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_parse_error = exc
+                    debug_path = save_analyze_debug_response(
+                        job,
+                        chunk_index=idx,
+                        attempt=attempt,
+                        raw_content=raw_content,
+                        reason=str(exc),
+                    )
+                    job.log(
+                        f"LLM chunk {idx}/{total_chunks} invalid JSON on attempt {attempt}; "
+                        f"saved {debug_path}"
+                    )
+            if patch is None:
+                raise last_parse_error or ValueError(f"chunk {idx} returned no valid JSON")
             if patch.get("summary"):
                 chunk_summaries.append({
                     "chunk_index": idx,

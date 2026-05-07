@@ -9,8 +9,12 @@ CUT_TAG = "cut"
 DEFAULT_GAP_TOLERANCE = 0.05
 WORD_LEFT_PAD = 0.035
 WORD_RIGHT_PAD = 0.055
-PAUSE_RENDER_THRESHOLD = 0.20
+PAUSE_RENDER_THRESHOLD = 0.12
 PAUSE_KEEP_THRESHOLD = 0.12
+EXPORT_SPLIT_GAP_THRESHOLD = 0.12
+EXPORT_RUN_LEFT_PAD = 0.03
+EXPORT_RUN_RIGHT_PAD = 0.06
+EXPORT_SENTENCE_END_RIGHT_PAD = 0.10
 
 _STRIP_RE = re.compile(r"[\s\.,，。！？!?:：；、“”\"'`~·\-\—…·\(\)（）\[\]【】<>《》]+")
 _FILLER_SOUND_RE = re.compile(r"^(?:[嗯啊呃额哦噢唔哎诶欸哈嘿嗯哼]+|uh+|um+|er+|ah+|eh+|mm+|hmm+)$", re.IGNORECASE)
@@ -429,19 +433,145 @@ def build_llm_text_view(selections: dict) -> tuple[str, dict]:
     return "\n".join(lines), item_lookup
 
 
-def extract_json_object(text: str) -> dict:
-    raw = (text or "").strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```$", "", raw)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
+def _strip_code_fences(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
+def _slice_outer_json_object(raw: str) -> str:
     start = raw.find("{")
     end = raw.rfind("}")
     if start >= 0 and end > start:
-        return json.loads(raw[start:end + 1])
+        return raw[start:end + 1]
+    return raw
+
+
+def _remove_trailing_commas(raw: str) -> str:
+    text = raw
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r",(\s*[}\]])", r"\1", text)
+    return text
+
+
+def _next_nonspace(text: str, start: int) -> str:
+    for idx in range(start, len(text)):
+        if not text[idx].isspace():
+            return text[idx]
+    return ""
+
+
+def _last_significant_char(chars: list[str]) -> str:
+    for ch in reversed(chars):
+        if not ch.isspace():
+            return ch
+    return ""
+
+
+def _repair_json_like_text(raw: str) -> str:
+    text = _slice_outer_json_object(_strip_code_fences(raw))
+    if not text:
+        return text
+
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    stack: list[str] = []
+
+    for idx, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                out.append(ch)
+                escaped = False
+                continue
+            if ch == "\\":
+                out.append(ch)
+                escaped = True
+                continue
+            if ch == "\n":
+                out.append("\\n")
+                continue
+            if ch == "\r":
+                out.append("\\n")
+                continue
+            if ch == "\t":
+                out.append("\\t")
+                continue
+            if ch == "\"":
+                nxt = _next_nonspace(text, idx + 1)
+                if nxt in {"", ",", "}", "]", ":"}:
+                    out.append(ch)
+                    in_string = False
+                else:
+                    out.append("\\\"")
+                continue
+            if ord(ch) < 0x20:
+                out.append(" ")
+                continue
+            out.append(ch)
+            continue
+
+        prev_sig = _last_significant_char(out)
+        if ch == "\"":
+            if prev_sig in {"\"", "}", "]"} or prev_sig.isdigit():
+                out.append(",")
+            out.append(ch)
+            in_string = True
+            escaped = False
+            continue
+        if ch in "{[":
+            if prev_sig in {"\"", "}", "]"} or prev_sig.isdigit():
+                out.append(",")
+            stack.append(ch)
+            out.append(ch)
+            continue
+        if ch in "}]":
+            if stack:
+                stack.pop()
+            out.append(ch)
+            continue
+        if ord(ch) < 0x20 and ch not in "\n\r\t ":
+            continue
+        out.append(ch)
+
+    if escaped:
+        out.append("\\")
+    if in_string:
+        out.append("\"")
+
+    while stack:
+        opener = stack.pop()
+        out.append("}" if opener == "{" else "]")
+
+    return _remove_trailing_commas("".join(out))
+
+
+def extract_json_object(text: str) -> dict:
+    raw = _strip_code_fences(text or "")
+    candidates: list[str] = []
+    sliced = _slice_outer_json_object(raw)
+    for candidate in (
+        raw.strip(),
+        sliced.strip(),
+        _remove_trailing_commas(sliced).strip(),
+        _repair_json_like_text(sliced).strip(),
+    ):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+
+    last_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            last_error = exc
+
+    if last_error is not None:
+        raise ValueError(f"LLM returned invalid JSON after repair attempts: {last_error}") from last_error
     raise ValueError("LLM response does not contain valid JSON")
 
 
@@ -483,6 +613,17 @@ def _item_kept_for_export(item: dict, *, remove_breaths: bool) -> bool:
     return source in {"auto_pause", "auto_filler"} or reason in {"pause", "filler"}
 
 
+def _export_run_padding(run: dict, seg: dict) -> tuple[float, float]:
+    start_pad = EXPORT_RUN_LEFT_PAD
+    last_text = str(run.get("last_word_text") or "")
+    end_pad = EXPORT_SENTENCE_END_RIGHT_PAD if last_text in _SENTENCE_ENDERS else EXPORT_RUN_RIGHT_PAD
+    seg_start = float(seg.get("start") or run["start"])
+    seg_end = float(seg.get("end") or run["end"])
+    start = max(seg_start, float(run["start"]) - start_pad)
+    end = min(seg_end, float(run["end"]) + end_pad)
+    return start, max(start, end)
+
+
 def _spans_from_items(segments: list[dict], *, remove_breaths: bool) -> list[tuple[float, float]]:
     spans: list[tuple[float, float]] = []
     for seg in segments:
@@ -492,23 +633,69 @@ def _spans_from_items(segments: list[dict], *, remove_breaths: bool) -> list[tup
         if not items:
             spans.append((float(seg["start"]), float(seg["end"])))
             continue
-        for item in items:
-            if not _item_kept_for_export(item, remove_breaths=remove_breaths):
-                continue
-            start = float(item.get("start") or 0.0)
-            end = float(item.get("end") or start)
-            if end <= start:
-                continue
-            if item.get("type") == "word":
-                left = WORD_LEFT_PAD
-                right = 0.12 if str(item.get("text") or "") in _SENTENCE_ENDERS else WORD_RIGHT_PAD
-                start = max(float(seg["start"]), start - left)
-                end = min(float(seg["end"]), end + right)
-            if spans and start - spans[-1][1] <= 0.08:
-                spans[-1] = (spans[-1][0], max(spans[-1][1], end))
-            else:
+
+        current_run: dict | None = None
+        split_after_gap = False
+
+        def flush_run() -> None:
+            nonlocal current_run
+            if not current_run:
+                return
+            start, end = _export_run_padding(current_run, seg)
+            if end > start:
                 spans.append((start, end))
-    return merge_adjacent(spans, gap_tolerance=0.06)
+            current_run = None
+
+        for item in items:
+            item_start = float(item.get("start") or 0.0)
+            item_end = float(item.get("end") or item_start)
+            if item_end <= item_start:
+                continue
+            kept = _item_kept_for_export(item, remove_breaths=remove_breaths)
+            item_type = str(item.get("type") or "word")
+
+            if not kept:
+                cut_duration = max(0.0, item_end - item_start)
+                if item_type == "pause" and cut_duration >= PAUSE_KEEP_THRESHOLD:
+                    split_after_gap = True
+                elif item_type == "word" and cut_duration >= 0.08:
+                    split_after_gap = True
+                continue
+
+            if current_run is None:
+                current_run = {
+                    "start": item_start,
+                    "end": item_end,
+                    "last_kept_end": item_end,
+                    "last_word_text": str(item.get("text") or "") if item_type == "word" else "",
+                }
+                split_after_gap = False
+                continue
+
+            source_gap = max(0.0, item_start - float(current_run.get("last_kept_end") or current_run["end"]))
+            hard_split = split_after_gap or (
+                item_type == "word" and source_gap >= EXPORT_SPLIT_GAP_THRESHOLD
+            )
+            if hard_split:
+                flush_run()
+                current_run = {
+                    "start": item_start,
+                    "end": item_end,
+                    "last_kept_end": item_end,
+                    "last_word_text": str(item.get("text") or "") if item_type == "word" else "",
+                }
+                split_after_gap = False
+                continue
+
+            current_run["end"] = max(float(current_run["end"]), item_end)
+            current_run["last_kept_end"] = item_end
+            if item_type == "word":
+                current_run["last_word_text"] = str(item.get("text") or "")
+            split_after_gap = False
+
+        flush_run()
+
+    return merge_adjacent(spans, gap_tolerance=0.03)
 
 
 def build_export_spans(

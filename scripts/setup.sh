@@ -162,7 +162,7 @@ fi
 # Sanity imports
 python - <<'PY'
 import importlib, sys
-mods = ["whisperx", "pyannote.audio", "torch", "faster_whisper", "ctranslate2"]
+mods = ["whisperx", "pyannote.audio", "torch", "faster_whisper", "ctranslate2", "funasr"]
 for m in mods:
     try:
         importlib.import_module(m)

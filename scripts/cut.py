@@ -6,10 +6,9 @@ Usage:
     cut.py <video> <selections.json> [--output final.mp4] [--fade 0.15]
 
 Approach:
-    For long videos with many segments, feeding a giant filter_complex to
-    ffmpeg becomes slow and fragile. We instead cut each kept segment into
-    a temporary file (re-encoding so boundaries are clean), then concatenate
-    with the concat demuxer.
+    For no-fade preview exports we render all kept spans in a single ffmpeg
+    filter graph so audio/video stay sample-accurate across cut points.
+    When crossfades are enabled we keep the older temp-part workflow.
 
     --fade 0 skips crossfades (hard cuts, fastest).
     --fade N adds an N-second audio+video crossfade between segments.
@@ -29,6 +28,13 @@ from pathlib import Path
 from timeline_utils import build_export_spans, is_kept, load_selections, merge_adjacent
 
 
+def _tool(name: str) -> str:
+    local = Path(__file__).resolve().parent.parent / ".venv" / "bin" / name
+    if local.exists():
+        return str(local)
+    return name
+
+
 def cut_segment(video: Path, start: float, end: float, out: Path, fade: float) -> None:
     """Cut one segment, re-encoding for clean boundaries and matching codecs for concat."""
     duration = end - start
@@ -42,7 +48,7 @@ def cut_segment(video: Path, start: float, end: float, out: Path, fade: float) -
         af.append(f"afade=t=out:st={duration - fade:.3f}:d={fade}")
 
     cmd = [
-        "ffmpeg", "-y", "-loglevel", "error", "-nostdin",
+        _tool("ffmpeg"), "-y", "-loglevel", "error", "-nostdin",
         "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
         "-i", str(video),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
@@ -67,7 +73,7 @@ def concat_segments(parts: list[Path], out: Path) -> None:
             f.write(f"file '{p.as_posix()}'\n")
     try:
         cmd = [
-            "ffmpeg", "-y", "-loglevel", "error", "-nostdin",
+            _tool("ffmpeg"), "-y", "-loglevel", "error", "-nostdin",
             "-f", "concat", "-safe", "0",
             "-i", str(list_path),
             "-c", "copy",
@@ -79,9 +85,76 @@ def concat_segments(parts: list[Path], out: Path) -> None:
         list_path.unlink(missing_ok=True)
 
 
+def write_timeline_manifest(path: Path, spans: list[tuple[float, float]], *, total_in: float, total_out: float, fade: float) -> None:
+    cursor = 0.0
+    clips = []
+    for start, end in spans:
+        duration = max(0.0, float(end) - float(start))
+        clips.append({
+            "source_start": round(float(start), 3),
+            "source_end": round(float(end), 3),
+            "actual_duration": round(duration, 3),
+            "preview_start": round(cursor, 3),
+            "preview_end": round(cursor + duration, 3),
+        })
+        cursor += duration
+    manifest = {
+        "clips": clips,
+        "preview_total": round(cursor, 3),
+        "source_total": round(total_in, 3),
+        "kept_total": round(total_out, 3),
+        "fade": float(fade),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+
+def render_with_filter_concat(video: Path, spans: list[tuple[float, float]], out: Path) -> None:
+    if not spans:
+        raise ValueError("No spans to render")
+
+    graph_lines: list[str] = []
+    for idx, (start, end) in enumerate(spans):
+        graph_lines.append(
+            f"[0:v]trim=start={start:.6f}:end={end:.6f},setpts=PTS-STARTPTS[v{idx}]"
+        )
+        graph_lines.append(
+            f"[0:a]atrim=start={start:.6f}:end={end:.6f},asetpts=PTS-STARTPTS[a{idx}]"
+        )
+
+    if len(spans) == 1:
+        graph_lines.append("[v0]null[vout]")
+        graph_lines.append("[a0]anull[aout]")
+    else:
+        concat_inputs = "".join(f"[v{idx}][a{idx}]" for idx in range(len(spans)))
+        graph_lines.append(f"{concat_inputs}concat=n={len(spans)}:v=1:a=1[vout][aout]")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".ffgraph", delete=False) as fh:
+        graph_path = Path(fh.name)
+        fh.write(";\n".join(graph_lines))
+        fh.write("\n")
+
+    try:
+        cmd = [
+            _tool("ffmpeg"), "-y", "-loglevel", "error", "-nostdin",
+            "-i", str(video),
+            "-filter_complex_script", str(graph_path),
+            "-map", "[vout]",
+            "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            str(out),
+        ]
+        subprocess.run(cmd, check=True)
+    finally:
+        graph_path.unlink(missing_ok=True)
+
+
 def probe_duration(path: Path) -> float:
     cmd = [
-        "ffprobe", "-v", "error",
+        _tool("ffprobe"), "-v", "error",
         "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1",
         str(path),
@@ -156,53 +229,63 @@ def run(argv: list[str] | None = None) -> int:
     print()
 
     t0 = time.time()
-    workdir = Path(tempfile.mkdtemp(prefix="podcast_cut_"))
-    part_files: list[Path] = []
-    part_timeline: list[dict] = []
-    try:
+    if args.fade <= 0:
         for i, (s, e) in enumerate(spans):
-            part = workdir / f"part_{i:04d}.mp4"
             bar = f"  [{i+1:>3}/{len(spans)}]"
             print(f"{bar} {fmt(s)} → {fmt(e)}  ({e-s:.1f}s)")
-            cut_segment(video, s, e, part, args.fade)
-            part_files.append(part)
-            actual_duration = probe_duration(part) or max(0.0, e - s)
-            part_timeline.append({
-                "source_start": round(float(s), 3),
-                "source_end": round(float(e), 3),
-                "actual_duration": round(actual_duration, 3),
-            })
-
         print()
-        print("⏳ Concatenating…")
-        concat_segments(part_files, output_path)
+        print("⏳ Rendering unified stream…")
+        render_with_filter_concat(video, spans, output_path)
         if args.timeline_manifest:
-            cursor = 0.0
-            clips = []
-            for part in part_timeline:
-                duration = max(0.0, float(part["actual_duration"]))
-                clips.append({
-                    "source_start": part["source_start"],
-                    "source_end": part["source_end"],
-                    "actual_duration": round(duration, 3),
-                    "preview_start": round(cursor, 3),
-                    "preview_end": round(cursor + duration, 3),
+            write_timeline_manifest(args.timeline_manifest, spans, total_in=total_in, total_out=total_out, fade=args.fade)
+    else:
+        workdir = Path(tempfile.mkdtemp(prefix="podcast_cut_"))
+        part_files: list[Path] = []
+        part_timeline: list[dict] = []
+        try:
+            for i, (s, e) in enumerate(spans):
+                part = workdir / f"part_{i:04d}.mp4"
+                bar = f"  [{i+1:>3}/{len(spans)}]"
+                print(f"{bar} {fmt(s)} → {fmt(e)}  ({e-s:.1f}s)")
+                cut_segment(video, s, e, part, args.fade)
+                part_files.append(part)
+                actual_duration = probe_duration(part) or max(0.0, e - s)
+                part_timeline.append({
+                    "source_start": round(float(s), 3),
+                    "source_end": round(float(e), 3),
+                    "actual_duration": round(actual_duration, 3),
                 })
-                cursor += duration
-            manifest = {
-                "clips": clips,
-                "preview_total": round(cursor, 3),
-                "source_total": round(total_in, 3),
-                "kept_total": round(total_out, 3),
-                "fade": float(args.fade),
-            }
-            args.timeline_manifest.parent.mkdir(parents=True, exist_ok=True)
-            args.timeline_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
-    finally:
-        if args.keep_temp:
-            print(f"⚠ temp files kept at {workdir}")
-        else:
-            shutil.rmtree(workdir, ignore_errors=True)
+
+            print()
+            print("⏳ Concatenating…")
+            concat_segments(part_files, output_path)
+            if args.timeline_manifest:
+                cursor = 0.0
+                clips = []
+                for part in part_timeline:
+                    duration = max(0.0, float(part["actual_duration"]))
+                    clips.append({
+                        "source_start": part["source_start"],
+                        "source_end": part["source_end"],
+                        "actual_duration": round(duration, 3),
+                        "preview_start": round(cursor, 3),
+                        "preview_end": round(cursor + duration, 3),
+                    })
+                    cursor += duration
+                manifest = {
+                    "clips": clips,
+                    "preview_total": round(cursor, 3),
+                    "source_total": round(total_in, 3),
+                    "kept_total": round(total_out, 3),
+                    "fade": float(args.fade),
+                }
+                args.timeline_manifest.parent.mkdir(parents=True, exist_ok=True)
+                args.timeline_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+        finally:
+            if args.keep_temp:
+                print(f"⚠ temp files kept at {workdir}")
+            else:
+                shutil.rmtree(workdir, ignore_errors=True)
 
     elapsed = time.time() - t0
     print()

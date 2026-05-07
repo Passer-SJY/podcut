@@ -42,6 +42,7 @@ onnxruntime>=1.20,<2
 
 # --- China-friendly model mirror (used by helper scripts when HF is flaky) --
 modelscope==1.35.4
+funasr==1.3.1
 
 # --- app config paths -------------------------------------------------------
 platformdirs>=4,<5

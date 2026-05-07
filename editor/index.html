@@ -1013,12 +1013,28 @@
         </div>
 
         <div>
+          <label class="block text-xs text-gray-400 mb-1.5">转写后端</label>
+          <select x-model="transcribeOpts.backend" @change="setTranscribeBackend(transcribeOpts.backend)" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+            <option value="funasr_paraformer">FunASR Paraformer（中文实验）</option>
+            <option value="whisperx">WhisperX（当前稳定）</option>
+          </select>
+          <div class="text-[11px] text-gray-500 mt-1" x-show="transcribeOpts.backend === 'funasr_paraformer'">实验分支会优先尝试阿里 FunASR 的中文识别与说话人分离链路，方便和当前 WhisperX 做 A/B。</div>
+          <div class="text-[11px] text-gray-500 mt-1" x-show="transcribeOpts.backend === 'whisperx'">保留当前稳定链路，适合需要和现在线上结果一致时回退。</div>
+        </div>
+
+        <div>
           <label class="block text-xs text-gray-400 mb-1.5">模型</label>
-          <select x-model="transcribeOpts.model" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+          <select x-model="transcribeOpts.model" x-show="transcribeOpts.backend === 'whisperx'" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
             <option value="large-v3">large-v3（最准，中文推荐）</option>
             <option value="medium">medium（快 3 倍，质量尚可）</option>
             <option value="small">small（最快，英文勉强够用）</option>
           </select>
+          <select x-model="transcribeOpts.model" x-show="transcribeOpts.backend === 'funasr_paraformer'" class="w-full panel-2 rounded-md px-3 py-2 text-sm focus:outline-none focus:border-violet-500">
+            <option value="paraformer-zh">paraformer-zh（中文推荐）</option>
+            <option value="paraformer">paraformer（中文通用别名）</option>
+            <option value="paraformer-en">paraformer-en（英文实验）</option>
+          </select>
+          <div class="text-[11px] text-gray-500 mt-1" x-show="transcribeOpts.backend === 'funasr_paraformer'">当前实验版先接 Paraformer，因为它更容易同时拿到中文转写、时间戳和说话人分离结果。</div>
         </div>
 
         <div>
@@ -1033,6 +1049,7 @@
         <details class="panel-2 rounded-xl px-4 py-3">
           <summary class="cursor-pointer select-none text-xs text-gray-300">高级参数（识别精度 / 简体中文 / VAD）</summary>
           <div class="mt-4 space-y-4">
+            <div class="text-[11px] text-gray-500" x-show="transcribeOpts.backend === 'funasr_paraformer'">FunASR 实验模式下，下面多数解码参数暂时不会逐项映射；当前主要生效的是语言、模型、说话人数、说话人模式和简体中文开关。</div>
             <label class="flex items-center gap-2 text-xs text-gray-300">
               <input type="checkbox" x-model="transcribeOpts.forceSimplified" class="h-4 w-4 accent-violet-500">
               <span>统一输出简体中文</span>
@@ -1439,9 +1456,10 @@
 
       // transcribe
       transcribeOpts: {
+        backend: 'funasr_paraformer',
         numSpeakers: null,
         language: 'zh',
-        model: 'large-v3',
+        model: 'paraformer-zh',
         speakerMode: 'mixdown_diarize',
         batchSize: 8,
         beamSize: 8,
@@ -1991,15 +2009,33 @@
           alert('请先用 start.sh 启动服务器模式');
           return;
         }
+        this.normalizeTranscribeModel();
         this.showTranscribeModal = true;
+      },
+      setTranscribeBackend(next) {
+        this.transcribeOpts.backend = next;
+        this.normalizeTranscribeModel();
+      },
+      normalizeTranscribeModel() {
+        const backend = this.transcribeOpts.backend;
+        const model = this.transcribeOpts.model;
+        if (backend === 'funasr_paraformer') {
+          const allowed = ['paraformer-zh', 'paraformer', 'paraformer-en'];
+          if (!allowed.includes(model)) this.transcribeOpts.model = (this.transcribeOpts.language === 'en' ? 'paraformer-en' : 'paraformer-zh');
+        } else {
+          const allowed = ['large-v3', 'medium', 'small'];
+          if (!allowed.includes(model)) this.transcribeOpts.model = 'large-v3';
+        }
       },
       async startTranscribe() {
         this.showTranscribeModal = false;
         try {
+          this.normalizeTranscribeModel();
           const speakerMode = this.transcribeOpts.speakerMode;
           const payload = {
             type: 'transcribe',
             params: {
+              asr_backend: this.transcribeOpts.backend,
               num_speakers: speakerMode === 'stereo_channels' ? undefined : (this.transcribeOpts.numSpeakers || undefined),
               language: this.transcribeOpts.language,
               model: this.transcribeOpts.model,
@@ -3096,6 +3132,15 @@
               return;
             }
           } catch (e) {
+            if (String(e?.message || '').includes(': 404')) {
+              this._pollTimer = null;
+              this._jobOnDone = null;
+              this.job = null;
+              this.jobMinimized = false;
+              this.clearRememberedJob();
+              this.persistJobUiState();
+              return;
+            }
             // network hiccup — keep trying
           }
           this._pollTimer = setTimeout(loop, 700);
