@@ -448,6 +448,11 @@
     background: rgba(239, 68, 68, 0.12);
     border-color: rgba(239, 68, 68, 0.28);
   }
+  .job-pill.cancelled {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.3);
+  }
   .job-chip-btn {
     display: inline-flex;
     align-items: center;
@@ -464,6 +469,15 @@
     background: rgba(255, 255, 255, 0.06);
     color: #fff;
     transform: translateY(-1px);
+  }
+  .job-chip-btn.danger {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.28);
+    background: rgba(239, 68, 68, 0.08);
+  }
+  .job-chip-btn.danger:hover {
+    color: #fff;
+    background: rgba(239, 68, 68, 0.18);
   }
   .job-log {
     max-height: min(28vh, 220px);
@@ -968,6 +982,21 @@
 
             <div x-show="exportTarget === 'jianying'" class="space-y-2">
               <div>
+                <label class="block text-gray-400 mb-1">工程模式</label>
+                <div class="pill-toggle">
+                  <button :class="jianyingMode==='lightweight' && 'on'"
+                          @click="jianyingMode='lightweight'"
+                          title="只保留时间线，不打包素材，进入剪映后手动重新链接">
+                    本集轻量草稿
+                  </button>
+                  <button :class="jianyingMode==='shareable' && 'on'"
+                          @click="jianyingMode='shareable'"
+                          title="导出完整 zip，可发给别人或备份">
+                    完整可分享工程
+                  </button>
+                </div>
+              </div>
+              <div>
                 <label class="block text-gray-400 mb-1">草稿名称</label>
                 <input x-model.trim="jianyingDraftName"
                        type="text"
@@ -975,7 +1004,12 @@
                        :placeholder="suggestedDraftName()">
               </div>
               <div class="text-[11px] text-gray-500 leading-relaxed">
-                会导出一个 `.zip`。如果上面的“剪气口”打开，就会先生成无气口片段，再导出剪映工程。
+                <template x-if="jianyingMode==='lightweight'">
+                  <span>只生成不带素材的本机轻量草稿，进入剪映后需要你手动重新链接原视频。</span>
+                </template>
+                <template x-if="jianyingMode==='shareable'">
+                  <span>会导出带原素材的 `.zip` 完整工程包，适合分享、备份或迁移到别的机器。</span>
+                </template>
               </div>
             </div>
           </div>
@@ -1296,6 +1330,13 @@
           <div class="mt-1 text-[11px] text-gray-500 truncate" x-show="job?.video_path" x-text="job?.video_path"></div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
+          <button class="job-chip-btn danger text-sm"
+                  x-show="job && (job.status === 'pending' || job.status === 'running')"
+                  @click="stopJob()"
+                  :disabled="job?.cancel_requested"
+                  :title="job?.cancel_requested ? '正在停止任务' : '停止当前任务'">
+            <span x-text="job?.cancel_requested ? '…' : '⏹'"></span>
+          </button>
           <button class="job-chip-btn text-sm" @click="toggleJobMinimized()" :title="jobMinimized ? '展开任务详情' : '收起任务详情'">
             <span x-text="jobMinimized ? '▴' : '▾'"></span>
           </button>
@@ -1309,7 +1350,7 @@
 
       <div class="mt-3 h-2 bg-[var(--panel-2)] rounded-full overflow-hidden">
         <div class="h-full rounded-full transition-all"
-             :class="job?.status === 'error' ? 'bg-red-500' : 'shimmer'"
+             :class="job?.status === 'error' ? 'bg-red-500' : (job?.status === 'cancelled' ? 'bg-amber-400' : 'shimmer')"
              :style="`width: ${Math.max(5, (job?.progress||0) * 100)}%`"></div>
       </div>
 
@@ -1334,13 +1375,14 @@
       <div class="mt-3 text-xs text-gray-500" x-show="job?.type === 'transcribe' && !jobMinimized">
         刷新页面也不会丢进度，任务会继续在后台运行。
       </div>
+      <div class="mt-3 text-xs text-amber-300" x-show="job?.status === 'cancelled'" x-text="job?.phase_detail || '任务已停止'"></div>
       <div class="mt-3 text-xs text-red-400" x-show="job?.status === 'error'" x-text="'错误：' + (job?.error || '未知')"></div>
 
       <pre class="job-log mt-3 panel-2 rounded-md p-3 text-[11px] font-mono text-gray-400 whitespace-pre-wrap"
            x-show="!jobMinimized"
            x-text="job?.stdout_tail || ''"></pre>
 
-      <div class="mt-4 flex gap-2 flex-wrap" x-show="job?.status === 'done' || job?.status === 'error'">
+      <div class="mt-4 flex gap-2 flex-wrap" x-show="job?.status === 'done' || job?.status === 'error' || job?.status === 'cancelled'">
         <button class="panel-2 rounded-md px-4 py-2 text-sm" @click="dismissJob()">关闭</button>
         <button class="panel-2 rounded-md px-4 py-2 text-sm"
                 x-show="job?.status === 'done' && job?.type === 'transcribe'"
@@ -1361,6 +1403,11 @@
                 x-show="job?.status === 'done' && (job?.type === 'cut' || job?.type === 'jianying') && job?.result?.download_url"
                 @click="downloadJobResult(job)">
           下载结果
+        </button>
+        <button class="panel-2 rounded-md px-4 py-2 text-sm"
+                x-show="job?.status === 'done' && job?.type === 'jianying' && job?.result?.mode === 'lightweight' && job?.result?.draft_dir"
+                @click="alert(`轻量草稿已生成：\\n${job.result.draft_dir}`)">
+          查看草稿位置
         </button>
       </div>
     </div>
@@ -1497,6 +1544,7 @@
       exportTarget: 'video',      // 'video' or 'jianying'
       exportFormat: 'mp4',         // 'mp4' or 'mov'
       jianyingDraftName: '',
+      jianyingMode: 'lightweight', // 'lightweight' or 'shareable'
       exportOpts: {
         removeBreaths: true,
       },
@@ -1615,6 +1663,23 @@
           selected_template_id: resp.selected_template_id || '',
         };
         this.syncPromptDraft();
+      },
+      async ensureServerVideoReady() {
+        if (!this.serverMode) return true;
+        if (!this.videoPath) return false;
+        const state = await api('/api/state');
+        if (state.video_path === this.videoPath) return true;
+        const resp = await api('/api/set-video', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: this.videoPath }),
+        });
+        if (!resp.video_path) {
+          throw new Error('服务端没有成功绑定当前视频');
+        }
+        this.videoPath = resp.video_path;
+        this.videoName = resp.video_name || this.videoName;
+        return true;
       },
       syncPromptDraft() {
         const selected = this.currentTemplate();
@@ -1825,12 +1890,14 @@
         if (!job) return '';
         if (job.status === 'done') return '完成';
         if (job.status === 'error') return '失败';
+        if (job.status === 'cancelled') return '已停止';
         return '进行中';
       },
       jobStatusClass(job) {
         if (!job) return '';
         if (job.status === 'done') return 'done';
         if (job.status === 'error') return 'error';
+        if (job.status === 'cancelled') return 'cancelled';
         return 'running';
       },
       jobElapsed(job) {
@@ -1862,6 +1929,24 @@
         this.jobMinimized = false;
         this.clearRememberedJob();
         this.persistJobUiState();
+      },
+      async stopJob(job = this.job) {
+        if (!job || !['pending', 'running'].includes(job.status)) return;
+        if (job.cancel_requested) return;
+        const ok = window.confirm('确认立刻停止这个进程吗？当前任务会被中断。');
+        if (!ok) return;
+        try {
+          const resp = await api(`/api/jobs/${job.id}`, { method: 'DELETE' });
+          if (resp?.job) {
+            this.job = resp.job;
+          } else if (this.job) {
+            this.job.cancel_requested = true;
+            this.job.phase_label = '正在停止';
+            this.job.phase_detail = '正在终止当前任务，请稍候…';
+          }
+        } catch (e) {
+          alert('停止任务失败: ' + e.message);
+        }
       },
       async reconnectJob(state = null) {
         if (!this.serverMode) return;
@@ -1896,7 +1981,7 @@
       async handleJobSnapshot(job) {
         this.job = job;
         if (!job) return;
-        if (job.status === 'done' || job.status === 'error') {
+        if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {
           await this.handleJobSettled(job);
         }
       },
@@ -2030,6 +2115,8 @@
       async startTranscribe() {
         this.showTranscribeModal = false;
         try {
+          const ready = await this.ensureServerVideoReady();
+          if (!ready) throw new Error('请先选择视频');
           this.normalizeTranscribeModel();
           const speakerMode = this.transcribeOpts.speakerMode;
           const payload = {
@@ -2124,6 +2211,8 @@
         if (!this.segments.length) { alert('先加载转录稿'); return; }
         this.analyzeBusy = true;
         try {
+          const ready = await this.ensureServerVideoReady();
+          if (!ready) throw new Error('请先选择视频');
           await this.savePromptConfig();
           const selections = this.buildSelectionsPayload();
           const template = this.currentTemplate();
@@ -2262,6 +2351,13 @@
       },
       async ensureRenderedPreview() {
         if (!this.serverMode || !this.segments.length) return;
+        const ready = await this.ensureServerVideoReady();
+        if (!ready) {
+          this.previewBusy = false;
+          this.previewMode = false;
+          alert('请先选择视频');
+          return;
+        }
         if (!this.previewDirty && this.previewAssetUrl) {
           await this.useRenderedPreview();
           return;
@@ -3038,6 +3134,8 @@
       async exportVideo() {
         const selections = this.buildSelectionsPayload();
         try {
+          const ready = await this.ensureServerVideoReady();
+          if (!ready) throw new Error('请先选择视频');
           const { job_id } = await api('/api/jobs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3064,7 +3162,10 @@
       async exportJianying() {
         const selections = this.buildSelectionsPayload();
         const draftName = this.jianyingDraftName || this.suggestedDraftName();
+        const lightweight = this.jianyingMode === 'lightweight';
         try {
+          const ready = await this.ensureServerVideoReady();
+          if (!ready) throw new Error('请先选择视频');
           const { job_id } = await api('/api/jobs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3073,6 +3174,7 @@
               selections,
               draft_name: draftName,
               remove_breaths: !!this.exportOpts.removeBreaths,
+              lightweight,
             }),
           });
           this.jobMinimized = false;

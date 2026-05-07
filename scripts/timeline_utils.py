@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
+import tempfile
+import wave
 from pathlib import Path
+
+import numpy as np
 
 
 CUT_TAG = "cut"
@@ -15,6 +21,15 @@ EXPORT_SPLIT_GAP_THRESHOLD = 0.12
 EXPORT_RUN_LEFT_PAD = 0.03
 EXPORT_RUN_RIGHT_PAD = 0.06
 EXPORT_SENTENCE_END_RIGHT_PAD = 0.10
+WAVEFORM_CACHE_DIR = Path("/private/tmp/podcut-waveform-cache")
+WAVEFORM_SAMPLE_RATE = 16_000
+WAVEFORM_FRAME_SECONDS = 0.012
+WAVEFORM_HOP_SECONDS = 0.005
+WAVEFORM_BATCH_FRAMES = 1024
+WAVEFORM_SNAP_START_EARLY = 0.04
+WAVEFORM_SNAP_START_LATE = 0.18
+WAVEFORM_SNAP_END_EARLY = 0.18
+WAVEFORM_SNAP_END_LATE = 0.04
 
 _STRIP_RE = re.compile(r"[\s\.,，。！？!?:：；、“”\"'`~·\-\—…·\(\)（）\[\]【】<>《》]+")
 _FILLER_SOUND_RE = re.compile(r"^(?:[嗯啊呃额哦噢唔哎诶欸哈嘿嗯哼]+|uh+|um+|er+|ah+|eh+|mm+|hmm+)$", re.IGNORECASE)
@@ -29,6 +44,7 @@ _FILLER_PHRASES = {
     "okay",
 }
 _SENTENCE_ENDERS = {"。", "！", "!", "？", "?", "…"}
+_WAVEFORM_ENV_CACHE: dict[str, dict] = {}
 
 
 def load_json(path: Path) -> dict:
@@ -38,6 +54,289 @@ def load_json(path: Path) -> dict:
 def load_selections(path: Path) -> dict:
     data = load_json(path)
     return normalize_selection_payload(data, source_path=path)
+
+
+def _tool(name: str) -> str:
+    local = Path(__file__).resolve().parent.parent / ".venv" / "bin" / name
+    if local.exists():
+        return str(local)
+    return name
+
+
+def _waveform_cache_key(video: Path) -> str:
+    stat = video.stat()
+    raw = f"{video.resolve()}::{stat.st_size}::{stat.st_mtime_ns}".encode("utf-8", "ignore")
+    return hashlib.sha1(raw).hexdigest()[:24]
+
+
+def _waveform_cache_path(video: Path) -> Path:
+    return WAVEFORM_CACHE_DIR / f"{_waveform_cache_key(video)}.wav"
+
+
+def _ensure_waveform_cache(video: Path) -> Path:
+    out_path = _waveform_cache_path(video)
+    if out_path.exists() and out_path.stat().st_size > 0:
+        return out_path
+
+    WAVEFORM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(suffix=".wav", prefix=f"{out_path.stem}.", dir=WAVEFORM_CACHE_DIR, delete=False) as handle:
+        tmp_path = Path(handle.name)
+    cmd = [
+        _tool("ffmpeg"), "-y", "-loglevel", "error", "-nostdin",
+        "-i", str(video),
+        "-vn",
+        "-ac", "1",
+        "-ar", str(WAVEFORM_SAMPLE_RATE),
+        "-c:a", "pcm_s16le",
+        str(tmp_path),
+    ]
+    try:
+        subprocess.run(cmd, check=True)
+        if out_path.exists() and out_path.stat().st_size > 0:
+            tmp_path.unlink(missing_ok=True)
+            return out_path
+        if not tmp_path.exists():
+            raise FileNotFoundError(tmp_path)
+        tmp_path.replace(out_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    return out_path
+
+
+def _load_mono_samples(path: Path) -> tuple[int, np.ndarray]:
+    with wave.open(str(path), "rb") as wav_file:
+        channels = wav_file.getnchannels()
+        sample_width = wav_file.getsampwidth()
+        sample_rate = wav_file.getframerate()
+        if channels != 1:
+            raise ValueError(f"{path.name} is not mono")
+        if sample_width != 2:
+            raise ValueError(f"{path.name} sample width {sample_width} is unsupported")
+        frames = wav_file.readframes(wav_file.getnframes())
+    samples = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+    return sample_rate, samples
+
+
+def _compute_rms_envelope(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, float, float]:
+    frame_size = max(64, int(sample_rate * WAVEFORM_FRAME_SECONDS))
+    hop_size = max(16, int(sample_rate * WAVEFORM_HOP_SECONDS))
+    if samples.size < frame_size:
+        samples = np.pad(samples, (0, frame_size - samples.size))
+
+    frame_starts = np.arange(0, max(1, samples.size - frame_size + 1), hop_size, dtype=np.int64)
+    offsets = np.arange(frame_size, dtype=np.int64)
+    env = np.empty(frame_starts.size, dtype=np.float32)
+
+    for batch_start in range(0, frame_starts.size, WAVEFORM_BATCH_FRAMES):
+        starts = frame_starts[batch_start:batch_start + WAVEFORM_BATCH_FRAMES]
+        chunks = samples[starts[:, None] + offsets[None, :]]
+        env[batch_start:batch_start + starts.size] = np.sqrt(
+            np.mean(chunks * chunks, axis=1, dtype=np.float64)
+        ).astype(np.float32)
+
+    return env, hop_size / sample_rate, frame_size / sample_rate
+
+
+def _load_waveform_envelope(video: Path) -> dict:
+    cache_key = _waveform_cache_key(video)
+    cached = _WAVEFORM_ENV_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    wav_path = _ensure_waveform_cache(video)
+    sample_rate, samples = _load_mono_samples(wav_path)
+    env, hop_seconds, frame_seconds = _compute_rms_envelope(samples, sample_rate)
+    payload = {
+        "env": env,
+        "hop_seconds": hop_seconds,
+        "frame_seconds": frame_seconds,
+        "duration": samples.size / max(1, sample_rate),
+        "noise_floor": float(np.percentile(env, 18)) if env.size else 0.0,
+    }
+    _WAVEFORM_ENV_CACHE[cache_key] = payload
+    return payload
+
+
+def _frame_center_time(frame_idx: int, *, hop_seconds: float, frame_seconds: float) -> float:
+    return frame_idx * hop_seconds + frame_seconds * 0.5
+
+
+def _frame_start_time(frame_idx: int, *, hop_seconds: float) -> float:
+    return frame_idx * hop_seconds
+
+
+def _frame_end_time(frame_idx: int, *, hop_seconds: float, frame_seconds: float) -> float:
+    return frame_idx * hop_seconds + frame_seconds
+
+
+def _find_true_runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    runs: list[tuple[int, int]] = []
+    idx = 0
+    while idx < len(mask):
+        if not bool(mask[idx]):
+            idx += 1
+            continue
+        end = idx
+        while end + 1 < len(mask) and bool(mask[end + 1]):
+            end += 1
+        runs.append((idx, end))
+        idx = end + 1
+    return runs
+
+
+def _local_thresholds(local_env: np.ndarray, noise_floor: float) -> tuple[float, float]:
+    if local_env.size == 0:
+        return max(0.001, noise_floor), max(0.002, noise_floor * 2.0)
+    p20 = float(np.percentile(local_env, 20))
+    p55 = float(np.percentile(local_env, 55))
+    silence = max(0.0012, noise_floor * 1.7, p20 * 1.22)
+    speech = max(silence * 1.8, p55 * 0.8, silence + 0.001)
+    return silence, speech
+
+
+def _snap_start_boundary(waveform: dict, rough_time: float) -> tuple[float, float]:
+    env = waveform["env"]
+    hop_seconds = float(waveform["hop_seconds"])
+    frame_seconds = float(waveform["frame_seconds"])
+    duration = float(waveform["duration"])
+    noise_floor = float(waveform["noise_floor"])
+
+    if env.size == 0:
+        return rough_time, 0.0
+
+    search_start = max(0.0, rough_time - WAVEFORM_SNAP_START_EARLY)
+    search_end = min(duration, rough_time + WAVEFORM_SNAP_START_LATE)
+    lo = max(0, int(search_start / hop_seconds))
+    hi = min(env.size - 1, int(search_end / hop_seconds))
+    if hi <= lo:
+        return rough_time, 0.0
+
+    local = env[lo:hi + 1]
+    silence_threshold, speech_threshold = _local_thresholds(local, noise_floor)
+    center = max(0, min(local.size - 1, int(round((rough_time - lo * hop_seconds) / hop_seconds))))
+    anchor = None
+    for idx in range(center, local.size):
+        tail = local[idx:min(local.size, idx + 3)]
+        if tail.size and float(np.median(tail)) >= speech_threshold:
+            anchor = idx
+            break
+    if anchor is None:
+        anchor = center
+
+    low_runs = _find_true_runs(local <= silence_threshold)
+    candidate_time = None
+    candidate_score = None
+    for run_start, run_end in low_runs:
+        if run_end > anchor:
+            continue
+        snapped = _frame_end_time(lo + run_end, hop_seconds=hop_seconds, frame_seconds=frame_seconds)
+        if snapped < search_start or snapped > search_end:
+            continue
+        score = abs(snapped - rough_time) + float(np.mean(local[run_start:run_end + 1])) * 8.0
+        if candidate_score is None or score < candidate_score:
+            candidate_time = snapped
+            candidate_score = score
+
+    if candidate_time is None:
+        idx = int(np.argmin(local[max(0, anchor - 6):anchor + 1])) + max(0, anchor - 6)
+        candidate_time = _frame_end_time(lo + idx, hop_seconds=hop_seconds, frame_seconds=frame_seconds)
+
+    snapped = min(search_end, max(search_start, candidate_time))
+    return snapped, snapped - rough_time
+
+
+def _snap_end_boundary(waveform: dict, rough_time: float) -> tuple[float, float]:
+    env = waveform["env"]
+    hop_seconds = float(waveform["hop_seconds"])
+    frame_seconds = float(waveform["frame_seconds"])
+    duration = float(waveform["duration"])
+    noise_floor = float(waveform["noise_floor"])
+
+    if env.size == 0:
+        return rough_time, 0.0
+
+    search_start = max(0.0, rough_time - WAVEFORM_SNAP_END_EARLY)
+    search_end = min(duration, rough_time + WAVEFORM_SNAP_END_LATE)
+    lo = max(0, int(search_start / hop_seconds))
+    hi = min(env.size - 1, int(search_end / hop_seconds))
+    if hi <= lo:
+        return rough_time, 0.0
+
+    local = env[lo:hi + 1]
+    silence_threshold, speech_threshold = _local_thresholds(local, noise_floor)
+    center = max(0, min(local.size - 1, int(round((rough_time - lo * hop_seconds) / hop_seconds))))
+    anchor = None
+    for idx in range(center, -1, -1):
+        head = local[max(0, idx - 2):idx + 1]
+        if head.size and float(np.median(head)) >= speech_threshold:
+            anchor = idx
+            break
+    if anchor is None:
+        anchor = center
+
+    low_runs = _find_true_runs(local <= silence_threshold)
+    candidate_time = None
+    candidate_score = None
+    for run_start, run_end in low_runs:
+        if run_start < anchor:
+            continue
+        snapped = _frame_start_time(lo + run_start, hop_seconds=hop_seconds)
+        if snapped < search_start or snapped > search_end:
+            continue
+        score = abs(snapped - rough_time) + float(np.mean(local[run_start:run_end + 1])) * 8.0
+        if candidate_score is None or score < candidate_score:
+            candidate_time = snapped
+            candidate_score = score
+
+    if candidate_time is None:
+        fallback_slice = local[anchor:min(local.size, anchor + 7)]
+        idx = int(np.argmin(fallback_slice)) + anchor
+        candidate_time = _frame_start_time(lo + idx, hop_seconds=hop_seconds)
+
+    snapped = min(search_end, max(search_start, candidate_time))
+    return snapped, snapped - rough_time
+
+
+def _refine_spans_with_waveform(video: Path, spans: list[tuple[float, float]]) -> tuple[list[tuple[float, float]], dict]:
+    if not spans or not video.exists():
+        return spans, {"enabled": False, "applied": False}
+
+    waveform = _load_waveform_envelope(video)
+    refined: list[tuple[float, float]] = []
+    adjusted_boundaries = 0
+    total_shift = 0.0
+
+    for start, end in spans:
+        snapped_start, start_shift = _snap_start_boundary(waveform, float(start))
+        snapped_end, end_shift = _snap_end_boundary(waveform, float(end))
+
+        min_duration = min(0.10, max(0.03, (float(end) - float(start)) * 0.22))
+        if snapped_end - snapped_start < min_duration:
+            snapped_start, snapped_end = float(start), float(end)
+            start_shift = 0.0
+            end_shift = 0.0
+
+        if refined:
+            prev_start, prev_end = refined[-1]
+            if snapped_start < prev_end:
+                snapped_start = prev_end
+            if snapped_end <= snapped_start + 0.02:
+                snapped_start, snapped_end = max(prev_end, float(start)), float(end)
+
+        refined.append((round(snapped_start, 3), round(snapped_end, 3)))
+        if abs(start_shift) >= 0.012:
+            adjusted_boundaries += 1
+        if abs(end_shift) >= 0.012:
+            adjusted_boundaries += 1
+        total_shift += abs(start_shift) + abs(end_shift)
+
+    refined = merge_adjacent(refined, gap_tolerance=0.0)
+    return refined, {
+        "enabled": True,
+        "applied": True,
+        "adjusted_boundaries": adjusted_boundaries,
+        "mean_abs_shift_ms": round((total_shift / max(1, adjusted_boundaries)) * 1000, 1) if adjusted_boundaries else 0.0,
+    }
 
 
 def merge_adjacent(
@@ -714,10 +1013,20 @@ def build_export_spans(
         "dropped_filler_words": 0,
         "breathless": False,
         "remove_breaths": remove_breaths,
+        "waveform_refine": {"enabled": False, "applied": False},
     }
 
     if any(seg.get("items") for seg in normalized.get("segments") or []):
         spans = _spans_from_items(normalized["segments"], remove_breaths=remove_breaths)
+        try:
+            spans, refine_stats = _refine_spans_with_waveform(video, spans)
+            stats["waveform_refine"] = refine_stats
+        except Exception as exc:  # noqa: BLE001
+            stats["waveform_refine"] = {
+                "enabled": True,
+                "applied": False,
+                "error": str(exc),
+            }
         stats["kept_segments"] = sum(1 for seg in normalized["segments"] if is_kept(seg))
         stats["windows"] = len(spans)
         stats["selected_words"] = sum(1 for seg in normalized["segments"] for item in (seg.get("items") or []) if item.get("type") == "word" and not item.get("cut"))
@@ -731,6 +1040,15 @@ def build_export_spans(
 
     kept_segments = [seg for seg in normalized.get("segments", []) if is_kept(seg)]
     merged_windows = merge_adjacent(kept_segments, gap_tolerance=gap_tolerance)
+    try:
+        merged_windows, refine_stats = _refine_spans_with_waveform(video, merged_windows)
+        stats["waveform_refine"] = refine_stats
+    except Exception as exc:  # noqa: BLE001
+        stats["waveform_refine"] = {
+            "enabled": True,
+            "applied": False,
+            "error": str(exc),
+        }
     stats["kept_segments"] = len(kept_segments)
     stats["windows"] = len(merged_windows)
     return merged_windows, stats

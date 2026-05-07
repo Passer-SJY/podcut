@@ -23,6 +23,7 @@ import json
 import mimetypes
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -52,6 +53,7 @@ EDITOR_HTML = SKILL_DIR / "editor" / "index.html"
 CACHE_DIR = SKILL_DIR / ".cache"
 MPLCONFIGDIR = CACHE_DIR / "matplotlib"
 TRANSCRIBE_PROGRESS_PREFIX = "__PODCUT_PROGRESS__"
+CUT_PROGRESS_PREFIX = "__PODCUT_CUT_PROGRESS__"
 ANALYZE_DEBUG_DIR = Path("/private/tmp/podcut-analyze")
 
 # Where to find python for spawning subprocesses (transcribe.py, cut.py).
@@ -95,6 +97,7 @@ def _augmented_env(extra: dict | None = None) -> dict:
         if not current_path.startswith(f"{bin_dir}:") and current_path != bin_dir:
             current_path = f"{bin_dir}:{current_path}" if current_path else bin_dir
     env["PATH"] = current_path
+    env.setdefault("PYTHONUNBUFFERED", "1")
     if not env.get("MPLCONFIGDIR"):
         MPLCONFIGDIR.mkdir(parents=True, exist_ok=True)
         env["MPLCONFIGDIR"] = str(MPLCONFIGDIR)
@@ -116,13 +119,17 @@ class State:
         self.lock = threading.Lock()
 
 
+class JobCancelled(Exception):
+    pass
+
+
 class Job:
     def __init__(self, job_type: str, params: dict) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.type = job_type
         self.params = params
         self.video_path = str(STATE.video_path) if STATE.video_path else None
-        self.status = "pending"    # pending | running | done | error
+        self.status = "pending"    # pending | running | done | error | cancelled
         self.progress = 0.0        # 0..1
         self.phase = ""
         self.phase_label = ""
@@ -132,11 +139,63 @@ class Job:
         self.result: dict | None = None
         self.error: str | None = None
         self.started_at = time.time()
+        self.cancel_event = threading.Event()
+        self.cancel_requested = False
+        self.worker_thread: threading.Thread | None = None
+        self.proc: subprocess.Popen[str] | None = None
+        self.proc_label = ""
+        self._lock = threading.Lock()
 
     def log(self, line: str) -> None:
         self.stdout.append(line)
         if len(self.stdout) > 200:
             self.stdout = self.stdout[-200:]
+
+    def bind_process(self, proc: subprocess.Popen[str], label: str = "") -> None:
+        with self._lock:
+            self.proc = proc
+            self.proc_label = label
+        if self.cancel_event.is_set():
+            _terminate_process_tree(proc)
+
+    def release_process(self, proc: subprocess.Popen[str] | None = None) -> None:
+        with self._lock:
+            if proc is None or self.proc is proc:
+                self.proc = None
+                self.proc_label = ""
+
+    def request_cancel(self) -> bool:
+        with self._lock:
+            if self.status not in ("pending", "running"):
+                return False
+            first_request = not self.cancel_requested
+            self.cancel_requested = True
+            self.cancel_event.set()
+            self.phase = "cancel"
+            self.phase_label = "正在停止"
+            self.phase_detail = "正在终止当前任务，请稍候…"
+            proc = self.proc
+            proc_label = self.proc_label
+        if first_request:
+            self.log("⏹ 已请求停止当前任务")
+        if proc is not None:
+            if proc_label:
+                self.phase_detail = f"正在终止 {proc_label}…"
+            _terminate_process_tree(proc)
+        return True
+
+    def mark_cancelled(self, detail: str = "任务已停止") -> None:
+        with self._lock:
+            self.cancel_requested = True
+            self.cancel_event.set()
+            self.status = "cancelled"
+            self.error = None
+            self.phase = "cancelled"
+            self.phase_label = "已停止"
+            self.phase_progress = 1.0
+            self.phase_detail = detail
+            self.proc = None
+            self.proc_label = ""
 
     def as_dict(self) -> dict:
         return {
@@ -152,12 +211,51 @@ class Job:
             "stdout_tail": "\n".join(self.stdout[-30:]),
             "result": self.result,
             "error": self.error,
+            "cancel_requested": self.cancel_requested,
             "started_at": self.started_at,
             "elapsed": int(time.time() - self.started_at),
         }
 
 
 STATE = State()
+
+
+def _terminate_process_tree(proc: subprocess.Popen[str]) -> None:
+    def _kill() -> None:
+        try:
+            if proc.poll() is not None:
+                return
+            if sys.platform != "win32":
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    return
+                except Exception:
+                    proc.terminate()
+            else:
+                proc.terminate()
+            deadline = time.time() + 1.5
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    return
+                time.sleep(0.1)
+            if proc.poll() is None:
+                if sys.platform != "win32":
+                    try:
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        return
+                else:
+                    proc.kill()
+        except Exception:
+            return
+
+    threading.Thread(target=_kill, daemon=True, name=f"kill-{proc.pid}").start()
+
+
+def ensure_job_not_cancelled(job: Job, detail: str = "任务已停止") -> None:
+    if job.cancel_event.is_set():
+        raise JobCancelled(detail)
 
 
 def list_jobs(*, statuses: tuple[str, ...] | None = None, limit: int | None = None) -> list[Job]:
@@ -185,6 +283,39 @@ def read_transcript_payload(path: Path) -> dict:
 
 def read_selections_payload(path: Path) -> dict:
     return load_selections(path)
+
+
+def restore_active_video(raw_path: str | None) -> bool:
+    raw = (raw_path or "").strip()
+    if not raw:
+        return False
+    try:
+        path = Path(raw).expanduser().resolve()
+    except OSError:
+        return False
+    if not path.exists() or not path.is_file():
+        return False
+    STATE.video_path = path
+    guess = transcript_path_for(path)
+    STATE.transcript_path = guess if guess.exists() else None
+    return True
+
+
+def restore_active_video_from_payload(body: dict | None) -> bool:
+    if STATE.video_path:
+        return True
+    payload = body or {}
+    params = payload.get("params") or {}
+    selections = payload.get("selections") or {}
+    candidates = [
+        payload.get("video_path"),
+        params.get("video_path"),
+        selections.get("video_path"),
+    ]
+    for candidate in candidates:
+        if restore_active_video(candidate):
+            return True
+    return False
 
 
 def persist_selections(payload: dict, *, video: Path | None = None) -> tuple[Path, dict]:
@@ -306,7 +437,8 @@ def resolve_chunk_request_max_tokens(profile: dict, chunk_segments: list[dict]) 
 
 def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prompt: str, content: str,
                                 max_tokens: int = 4096, timeout_seconds: int = 180,
-                                wait_callback=None, json_mode: bool = False) -> str:
+                                wait_callback=None, json_mode: bool = False,
+                                cancel_event: threading.Event | None = None) -> str:
     api_key = str(provider.get("api_key") or "").strip()
     model = str(provider.get("model") or "").strip()
     base_url = str(provider.get("base_url") or "").strip()
@@ -355,6 +487,8 @@ def call_openai_compatible_chat(provider: dict, *, system_prompt: str, user_prom
     last_wait_notice = -1
     while worker.is_alive():
         worker.join(timeout=1.0)
+        if cancel_event and cancel_event.is_set():
+            raise JobCancelled("大模型分析已停止")
         if worker.is_alive() and wait_callback:
             elapsed = int(time.time() - wait_started)
             if elapsed != last_wait_notice and (elapsed <= 5 or elapsed % 3 == 0):
@@ -1032,6 +1166,7 @@ def suggest_tags(segments: list[dict], speaker_weights: dict[str, float],
 # ============================================================================
 
 def run_transcribe(job: Job) -> None:
+    ensure_job_not_cancelled(job)
     video = STATE.video_path
     if not video:
         job.status = "error"; job.error = "No video selected"
@@ -1098,7 +1233,16 @@ def run_transcribe(job: Job) -> None:
     job.phase_label = "初始化"
     job.phase_progress = 0.0
     job.phase_detail = "准备启动转录进程"
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+        start_new_session=True,
+    )
+    job.bind_process(proc, "转录进程")
     # Poor-man's progress: parse the progress phases out of the stdout lines.
     PHASES = [
         ("Loading whisperx", ("prepare", "初始化", 0.05, "加载 WhisperX")),
@@ -1137,7 +1281,10 @@ def run_transcribe(job: Job) -> None:
                 job.phase, job.phase_label, job.progress, job.phase_detail = meta
                 job.phase_progress = 0.0 if job.progress < 1.0 else 1.0
                 break
+        ensure_job_not_cancelled(job, "转录已停止")
     proc.wait()
+    job.release_process(proc)
+    ensure_job_not_cancelled(job, "转录已停止")
     if proc.returncode != 0:
         job.status = "error"; job.error = f"{script_name} exited {proc.returncode}"
         return
@@ -1145,6 +1292,7 @@ def run_transcribe(job: Job) -> None:
     STATE.transcript_path = out_path
     transcript_payload = read_transcript_payload(out_path)
     sel_path, _ = persist_selections(transcript_payload, video=video)
+    ensure_job_not_cancelled(job, "转录已停止")
     job.progress = 1.0
     job.phase = "finalize"
     job.phase_label = "写入结果"
@@ -1158,6 +1306,7 @@ def run_transcribe(job: Job) -> None:
 
 
 def _run_cut_like_job(job: Job, *, preview: bool = False) -> None:
+    ensure_job_not_cancelled(job)
     video = STATE.video_path
     if not video:
         job.status = "error"; job.error = "No video selected"
@@ -1167,7 +1316,18 @@ def _run_cut_like_job(job: Job, *, preview: bool = False) -> None:
         job.status = "error"; job.error = "Missing selections payload"
         return
 
+    job.phase = "prepare"
+    job.phase_label = "写入编辑结果"
+    job.phase_progress = 0.2
+    job.phase_detail = "正在保存当前页面上的修改状态"
+    job.progress = max(job.progress, 0.02)
     sel_path, normalized = persist_selections(selections, video=video)
+    ensure_job_not_cancelled(job, "导出任务已停止")
+    job.phase = "analyze"
+    job.phase_label = "分析剪辑区间"
+    job.phase_progress = 0.0
+    job.phase_detail = "计算保留文字、停顿和最终导出片段"
+    job.progress = max(job.progress, 0.05)
     spans, span_stats = build_export_spans(video, normalized, remove_breaths=job.params.get("remove_breaths", True))
     preview_timeline = []
     preview_cursor = 0.0
@@ -1182,6 +1342,10 @@ def _run_cut_like_job(job: Job, *, preview: bool = False) -> None:
             "preview_end": round(preview_cursor + duration, 3),
         })
         preview_cursor += duration
+        ensure_job_not_cancelled(job, "导出任务已停止")
+    job.phase_progress = 1.0
+    job.phase_detail = f"已生成 {len(spans)} 个保留片段，目标成片 {preview_cursor:.1f}s"
+    job.progress = max(job.progress, 0.14)
 
     fmt = str(job.params.get("format", "mp4")).lower()
     if fmt not in ("mp4", "mov"):
@@ -1201,27 +1365,74 @@ def _run_cut_like_job(job: Job, *, preview: bool = False) -> None:
 
     job.log(f"$ {' '.join(cmd)}")
     # cut.py shells out to ffmpeg, so it also needs ffmpeg@7 on PATH (Mac).
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, bufsize=1, env=_augmented_env())
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=_augmented_env({"PODCUT_PROGRESS": "1"}),
+        start_new_session=True,
+    )
+    job.bind_process(proc, "成片导出进程")
 
     # Progress from cut.py's "[ x/ N]" lines
     bar_re = re.compile(r"\[\s*(\d+)/\s*(\d+)\]")
+    saw_structured_progress = False
     assert proc.stdout is not None
     for line in proc.stdout:
         line = line.rstrip()
-        if not line: continue
+        if not line:
+            continue
+        if line.startswith(CUT_PROGRESS_PREFIX):
+            saw_structured_progress = True
+            try:
+                payload = json.loads(line[len(CUT_PROGRESS_PREFIX):])
+            except json.JSONDecodeError:
+                job.log(line)
+                continue
+            overall_pct = payload.get("overall_pct")
+            stage_pct = payload.get("stage_pct")
+            if overall_pct is not None:
+                job.progress = max(job.progress, max(0.0, min(1.0, float(overall_pct) / 100.0)))
+            job.phase = str(payload.get("stage") or job.phase or "")
+            job.phase_label = str(payload.get("label") or job.phase_label or "")
+            if stage_pct is not None:
+                job.phase_progress = max(0.0, min(1.0, float(stage_pct) / 100.0))
+            job.phase_detail = str(payload.get("detail") or job.phase_detail or "")
+            continue
         job.log(line)
-        m = bar_re.search(line)
+        m = bar_re.search(line) if not saw_structured_progress else None
         if m:
             i, n = int(m.group(1)), int(m.group(2))
             # segments done = first 85%, remaining 15% = concat
             job.progress = 0.85 * (i / max(n, 1))
+            job.phase = "render"
+            job.phase_label = "生成成片片段"
+            job.phase_progress = i / max(n, 1)
+            job.phase_detail = line.strip()
         elif "Concatenating" in line:
             job.progress = 0.92
+            job.phase = "concat"
+            job.phase_label = "拼接成片"
+            job.phase_progress = 0.9
+            job.phase_detail = "正在合并所有保留片段"
+        elif "Rendering unified stream" in line:
+            job.phase = "render"
+            job.phase_label = "统一渲染成片"
+            job.phase_progress = max(job.phase_progress, 0.01)
+            job.phase_detail = "正在把所有保留片段一次性渲染成最终预览"
         elif "✅ Done" in line:
             job.progress = 1.0
+            job.phase = "done"
+            job.phase_label = "导出完成"
+            job.phase_progress = 1.0
+            job.phase_detail = f"已生成 {out_path.name}"
+        ensure_job_not_cancelled(job, "导出任务已停止")
 
     proc.wait()
+    job.release_process(proc)
+    ensure_job_not_cancelled(job, "导出任务已停止")
     if proc.returncode != 0:
         job.status = "error"; job.error = f"cut.py exited {proc.returncode}"
         return
@@ -1243,6 +1454,7 @@ def _run_cut_like_job(job: Job, *, preview: bool = False) -> None:
 
     token = uuid.uuid4().hex[:16]
     STATE.downloads[token] = out_path
+    ensure_job_not_cancelled(job, "导出任务已停止")
     job.progress = 1.0
     job.status = "done"
     result = {
@@ -1270,6 +1482,7 @@ def run_preview(job: Job) -> None:
 
 
 def run_jianying(job: Job) -> None:
+    ensure_job_not_cancelled(job)
     video = STATE.video_path
     if not video:
         job.status = "error"; job.error = "No video selected"
@@ -1280,8 +1493,10 @@ def run_jianying(job: Job) -> None:
         return
 
     sel_path, _ = persist_selections(selections, video=video)
+    ensure_job_not_cancelled(job, "剪映导出已停止")
 
     draft_name = str(job.params.get("draft_name") or f"{video.stem} - PodCut剪映草稿").strip()
+    lightweight = bool(job.params.get("lightweight", False))
     safe_name = re.sub(r'[\\/:*?"<>|]+', "_", draft_name).strip() or f"{video.stem}-jianying-draft"
     out_path = video.with_name(f"{safe_name}.jianying-draft.zip")
     cmd = [
@@ -1296,15 +1511,26 @@ def run_jianying(job: Job) -> None:
     ]
     if not job.params.get("remove_breaths", True):
         cmd += ["--keep-breaths"]
+    if lightweight:
+        cmd += ["--lightweight"]
 
     job.log(f"$ {' '.join(cmd)}")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, bufsize=1, env=_augmented_env())
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=_augmented_env(),
+        start_new_session=True,
+    )
+    job.bind_process(proc, "剪映导出进程")
 
     job.phase = "prepare"
     job.phase_label = "准备导出"
     job.phase_progress = 0.0
     job.phase_detail = "准备生成剪映标准草稿"
+    draft_folder_path = ""
 
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -1351,6 +1577,8 @@ def run_jianying(job: Job) -> None:
             job.phase_progress = 0.45
             job.phase_detail = line.strip()
             job.progress = max(job.progress, 0.80)
+        elif line.startswith("   Draft folder:"):
+            draft_folder_path = line.split(":", 1)[1].strip()
         elif line.startswith("⏳ Adding video to standard draft"):
             job.phase = "draft_fill"
             job.phase_label = "写入时间线"
@@ -1373,33 +1601,59 @@ def run_jianying(job: Job) -> None:
             job.phase_progress = 0.95
             job.phase_detail = "生成可导入剪映的 zip 文件"
             job.progress = max(job.progress, 0.96)
+        elif line.startswith("⏳ Relinking local draft media"):
+            job.phase = "relink"
+            job.phase_label = "链接原素材"
+            job.phase_progress = 0.92
+            job.phase_detail = "把本地草稿里的资源改为链接原始素材"
+            job.progress = max(job.progress, 0.95)
+        elif line.startswith("⏳ Linking local media to source"):
+            job.phase = "lightweight"
+            job.phase_label = "生成轻量草稿"
+            job.phase_progress = 0.95
+            job.phase_detail = "把草稿内媒体替换成指向原片的链接文件"
+            job.progress = max(job.progress, 0.97)
+        elif line.startswith("⏳ Skipping zip archive"):
+            job.phase = "lightweight"
+            job.phase_label = "生成轻量草稿"
+            job.phase_progress = 0.98
+            job.phase_detail = "已跳过 zip 打包，保留可手动删除的快捷方式"
+            job.progress = max(job.progress, 0.99)
         elif line.startswith("✅ Done"):
             job.phase = "done"
             job.phase_label = "导出完成"
             job.phase_progress = 1.0
-            job.phase_detail = f"已生成 {out_path.name}"
+            job.phase_detail = "已生成本地轻量草稿" if lightweight else f"已生成 {out_path.name}"
             job.progress = 1.0
+        ensure_job_not_cancelled(job, "剪映导出已停止")
 
     proc.wait()
+    job.release_process(proc)
+    ensure_job_not_cancelled(job, "剪映导出已停止")
     if proc.returncode != 0:
         job.status = "error"; job.error = f"export_jianying.py exited {proc.returncode}"
         return
 
-    token = uuid.uuid4().hex[:16]
-    STATE.downloads[token] = out_path
+    ensure_job_not_cancelled(job, "剪映导出已停止")
     job.progress = 1.0
     job.status = "done"
-    job.result = {
+    result = {
+        "mode": "lightweight" if lightweight else "shareable",
         "path": str(out_path),
-        "size": out_path.stat().st_size,
-        "download_url": f"/api/download/{token}",
-        "draft_dir": str(out_path.with_suffix("")),
+        "draft_dir": draft_folder_path,
         "draft_name": draft_name,
         "selections_path": str(sel_path),
     }
+    if not lightweight:
+        token = uuid.uuid4().hex[:16]
+        STATE.downloads[token] = out_path
+        result["size"] = out_path.stat().st_size
+        result["download_url"] = f"/api/download/{token}"
+    job.result = result
 
 
 def run_analyze(job: Job) -> None:
+    ensure_job_not_cancelled(job)
     video = STATE.video_path
     if not video:
         job.status = "error"; job.error = "No video selected"
@@ -1414,6 +1668,7 @@ def run_analyze(job: Job) -> None:
             return
 
     sel_path, normalized = persist_selections(selections, video=video)
+    ensure_job_not_cancelled(job, "大模型分析已停止")
     prompt_config = load_prompt_config()
     template_id = str(job.params.get("template_id") or prompt_config.get("selected_template_id") or "")
     templates = {str(item["id"]): item for item in prompt_config.get("templates") or []}
@@ -1461,6 +1716,7 @@ def run_analyze(job: Job) -> None:
         chunk_summaries: list[dict] = []
         total_chunks = max(1, len(llm_chunks))
         for idx, chunk_segments in enumerate(llm_chunks, start=1):
+            ensure_job_not_cancelled(job, "大模型分析已停止")
             chunk_payload = {**merged_payload, "segments": chunk_segments}
             chunk_text, _ = build_llm_text_view(chunk_payload)
             if not chunk_text.strip():
@@ -1507,7 +1763,9 @@ def run_analyze(job: Job) -> None:
                         f"第 {idx}/{total_chunks} 批：等待模型返回（第 {attempt} 次，已等待 {elapsed}s）",
                     ),
                     json_mode=json_mode,
+                    cancel_event=job.cancel_event,
                 )
+                ensure_job_not_cancelled(job, "大模型分析已停止")
                 job.log(f"LLM chunk {idx}/{total_chunks} response received (attempt {attempt})")
                 job.phase_detail = f"第 {idx}/{total_chunks} 批：解析并合并 JSON"
                 job.phase_progress = min(0.98, (idx - 0.35) / total_chunks)
@@ -1535,6 +1793,7 @@ def run_analyze(job: Job) -> None:
                     "summary": patch.get("summary"),
                 })
             merged_payload = apply_analysis_patch(merged_payload, patch)
+            ensure_job_not_cancelled(job, "大模型分析已停止")
 
         merged_payload["analysis"] = {
             "mode": "chunked_llm",
@@ -1543,6 +1802,11 @@ def run_analyze(job: Job) -> None:
             "llm_profile": llm_profile,
         }
         merged_path, merged_payload = persist_selections(merged_payload, video=video)
+        ensure_job_not_cancelled(job, "大模型分析已停止")
+    except JobCancelled as exc:
+        job.mark_cancelled(str(exc) or "大模型分析已停止")
+        job.log(str(exc) or "大模型分析已停止")
+        return
     except Exception as exc:  # noqa: BLE001
         job.status = "error"; job.error = f"analyze failed: {exc}"
         job.log(f"ERROR: {exc}")
@@ -1577,10 +1841,15 @@ def start_job(job: Job) -> None:
                 run_analyze(job)
             else:
                 job.status = "error"; job.error = f"Unknown job type: {job.type}"
+        except JobCancelled as exc:
+            detail = str(exc) or "任务已停止"
+            job.mark_cancelled(detail)
+            job.log(detail)
         except Exception as exc:  # noqa: BLE001
             job.status = "error"; job.error = f"{type(exc).__name__}: {exc}"
             job.log(f"ERROR: {exc}")
     t = threading.Thread(target=_wrap, daemon=True, name=f"job-{job.id}")
+    job.worker_thread = t
     t.start()
 
 
@@ -1756,6 +2025,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
         return self._json(404, {"error": f"unknown route: {path}"})
 
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        try:
+            if path.startswith("/api/jobs/"):
+                jid = path[len("/api/jobs/"):]
+                return self._api_cancel_job(jid)
+        except Exception as exc:  # noqa: BLE001
+            return self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+        return self._json(404, {"error": f"unknown route: {path}"})
+
     def _api_pick_video(self):
         """Open macOS native file picker via osascript. Blocks until user picks or cancels."""
         script = (
@@ -1790,10 +2069,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": f"file not found: {path}"})
         if not path.is_file():
             return self._json(400, {"error": f"not a file: {path}"})
-        STATE.video_path = path
-        # Auto-attach existing transcript if sitting next to the video
-        guess = transcript_path_for(path)
-        STATE.transcript_path = guess if guess.exists() else None
+        restore_active_video(str(path))
         sel_guess = selections_path_for(path)
         return self._json(200, {
             "video_path": str(path),
@@ -1846,10 +2122,13 @@ class Handler(BaseHTTPRequestHandler):
         job_type = body.get("type")
         if job_type not in ("transcribe", "cut", "preview", "jianying", "analyze"):
             return self._json(400, {"error": f"invalid job type: {job_type}"})
+        if job_type in ("cut", "preview", "jianying", "analyze"):
+            restore_active_video_from_payload(body)
         job = Job(job_type, body.get("params") or {})
         # Export/analyze jobs capture selections from the request body.
         if job_type in ("cut", "preview", "jianying", "analyze"):
             job.params["selections"] = body.get("selections")
+        job.video_path = str(STATE.video_path) if STATE.video_path else None
         if job_type == "cut":
             job.params["fade"] = body.get("fade", 0.15)
             job.params["format"] = body.get("format", "mp4")
@@ -1861,6 +2140,7 @@ class Handler(BaseHTTPRequestHandler):
         elif job_type == "jianying":
             job.params["draft_name"] = body.get("draft_name", "")
             job.params["remove_breaths"] = bool(body.get("remove_breaths", True))
+            job.params["lightweight"] = bool(body.get("lightweight", False))
         elif job_type == "analyze":
             job.params["template_id"] = body.get("template_id", "")
             job.params["user_prompt"] = body.get("user_prompt", "")
@@ -1868,6 +2148,15 @@ class Handler(BaseHTTPRequestHandler):
         STATE.jobs[job.id] = job
         start_job(job)
         return self._json(200, {"job_id": job.id})
+
+    def _api_cancel_job(self, job_id: str):
+        job = STATE.jobs.get(job_id)
+        if not job:
+            return self._json(404, {"error": "no such job"})
+        if job.status in ("done", "error", "cancelled"):
+            return self._json(200, {"ok": False, "status": job.status, "job": job.as_dict()})
+        accepted = job.request_cancel()
+        return self._json(200, {"ok": accepted, "status": "cancelling", "job": job.as_dict()})
 
     def _api_suggest(self, body: dict):
         # Prefer segments from request body (works when transcript lives only in the browser).
@@ -1893,6 +2182,8 @@ class Handler(BaseHTTPRequestHandler):
                                 }})
 
     def _api_save_selections(self, body: dict):
+        if not STATE.video_path:
+            restore_active_video_from_payload(body)
         if not STATE.video_path:
             return self._json(400, {"error": "no video"})
         sel_path, normalized = persist_selections(body, video=STATE.video_path)
